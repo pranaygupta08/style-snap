@@ -17,6 +17,7 @@ interface PrivacyModalProps {
   isOpen: boolean;
   onClose: () => void;
   vaultStatus: VaultStatus;
+  rememberedOnDevice?: boolean;
   items: ClothingItem[];
   onOpenVault: () => void;
   onLockVault: () => void;
@@ -28,6 +29,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({
   isOpen,
   onClose,
   vaultStatus,
+  rememberedOnDevice = false,
   items,
   onOpenVault,
   onLockVault,
@@ -99,7 +101,8 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({
             </span>
             {vaultStatus === 'UNLOCKED' ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium">
-                <Unlock className="w-3.5 h-3.5" /> Unlocked (key in memory only)
+                <Unlock className="w-3.5 h-3.5" />{' '}
+                {rememberedOnDevice ? 'Unlocked (remembered on device)' : 'Unlocked (memory only)'}
               </span>
             ) : vaultStatus === 'LOCKED' ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-amber-400 font-medium">
@@ -132,6 +135,7 @@ export const PrivacyModal: React.FC<PrivacyModalProps> = ({
               <button
                 type="button"
                 onClick={onLockVault}
+                title="Clears the decryption key from this device"
                 className="flex-1 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Lock className="w-3.5 h-3.5" />

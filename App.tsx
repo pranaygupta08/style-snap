@@ -143,7 +143,7 @@ function StyleSnapApp() {
   const handleLogout = async () => {
     try {
       clearImageCache();
-      vault.lockVault();
+      await vault.lockVault();
       if (isCloudEnabled) await FirebaseService.logoutUser();
       else {
         setIsLoggedIn(false);
@@ -377,6 +377,7 @@ function StyleSnapApp() {
         isOpen={isPrivacyModalOpen}
         onClose={() => setIsPrivacyModalOpen(false)}
         vaultStatus={vault.status}
+        rememberedOnDevice={vault.rememberedOnDevice}
         items={wardrobe}
         onOpenVault={() => setIsVaultModalOpen(true)}
         onLockVault={vault.lockVault}

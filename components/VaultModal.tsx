@@ -21,9 +21,9 @@ interface VaultModalProps {
   onSkipPassphraseReset?: () => void;
   onClose?: () => void;
   canDismiss?: boolean;
-  onSetup: (passphrase: string) => Promise<{ recoveryCode: string }>;
-  onUnlock: (passphrase: string) => Promise<void>;
-  onUnlockWithRecovery: (code: string) => Promise<CryptoKey>;
+  onSetup: (passphrase: string, rememberDevice: boolean) => Promise<{ recoveryCode: string }>;
+  onUnlock: (passphrase: string, rememberDevice: boolean) => Promise<void>;
+  onUnlockWithRecovery: (code: string, rememberDevice: boolean) => Promise<CryptoKey>;
   onUpdatePassphrase: (newPassphrase: string, activeKey?: CryptoKey) => Promise<void>;
 }
 
@@ -45,6 +45,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [recoveryInput, setRecoveryInput] = useState('');
   const [useRecoveryMode, setUseRecoveryMode] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
 
   const [savedRecoveryAck, setSavedRecoveryAck] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -74,7 +75,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
 
     setIsBusy(true);
     try {
-      await onSetup(passphrase);
+      await onSetup(passphrase, rememberDevice);
       setPassphrase('');
       setConfirmPassphrase('');
     } catch (err) {
@@ -90,11 +91,11 @@ export const VaultModal: React.FC<VaultModalProps> = ({
     setIsBusy(true);
     try {
       if (useRecoveryMode) {
-        const key = await onUnlockWithRecovery(recoveryInput);
+        const key = await onUnlockWithRecovery(recoveryInput, rememberDevice);
         setRecoveredKey(key);
         setRecoveryInput('');
       } else {
-        await onUnlock(passphrase);
+        await onUnlock(passphrase, rememberDevice);
         setPassphrase('');
         onClose?.();
       }
@@ -371,6 +372,19 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                 minLength={8}
               />
             </div>
+            <label className="flex items-start gap-2.5 text-xs text-gray-300 cursor-pointer select-none pt-1">
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+                className="mt-0.5 accent-pink-500"
+              />
+              <span>
+                <strong className="text-gray-200">Remember this device</strong> — stores a
+                non-extractable key locally so you won&apos;t need your passphrase on reload.
+                (Uncheck on shared computers.)
+              </span>
+            </label>
             <button
               type="submit"
               disabled={isBusy}
@@ -418,6 +432,19 @@ export const VaultModal: React.FC<VaultModalProps> = ({
                 />
               </div>
             )}
+
+            <label className="flex items-start gap-2.5 text-xs text-gray-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+                className="mt-0.5 accent-pink-500"
+              />
+              <span>
+                <strong className="text-gray-200">Remember this device</strong> (only enter your
+                passphrase once on this device)
+              </span>
+            </label>
 
             <button
               type="submit"

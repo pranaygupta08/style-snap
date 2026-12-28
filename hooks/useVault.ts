@@ -8,6 +8,11 @@ import {
   unlockVaultWithRecoveryCode,
   VaultMetadata,
 } from '../services/crypto';
+import {
+  clearDeviceVaultKey,
+  loadDeviceVaultKey,
+  saveDeviceVaultKey,
+} from '../services/deviceKeyStore';
 import * as FirebaseService from '../services/firebase';
 import { clearImageCache } from '../services/imageCache';
 import { RepositoryUser } from '../services/repository';
@@ -18,6 +23,7 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
   const [status, setStatus] = useState<VaultStatus>(isCloudEnabled ? 'LOADING' : 'DISABLED');
   const [metadata, setMetadata] = useState<VaultMetadata | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
+  const [rememberedOnDevice, setRememberedOnDevice] = useState(false);
   const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(null);
   const [awaitingPassphraseReset, setAwaitingPassphraseReset] = useState(false);
 
@@ -29,6 +35,7 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
         clearImageCache();
         setVaultKey(null);
         setMetadata(null);
+        setRememberedOnDevice(false);
         setStatus(isCloudEnabled ? 'LOADING' : 'DISABLED');
         return;
       }
@@ -38,8 +45,27 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
         const loaded = await FirebaseService.getVaultMetadataFromCloud(user.uid);
         if (cancelled) return;
         setMetadata(loaded);
-        setVaultKey(null);
-        setStatus(loaded ? 'LOCKED' : 'NEEDS_SETUP');
+
+        if (!loaded) {
+          setVaultKey(null);
+          setRememberedOnDevice(false);
+          setStatus('NEEDS_SETUP');
+          return;
+        }
+
+        // Smooth Zero-Knowledge: auto-unlock if a non-extractable key is cached on this device.
+        const cachedKey = await loadDeviceVaultKey(user.uid);
+        if (cancelled) return;
+
+        if (cachedKey) {
+          setVaultKey(cachedKey);
+          setRememberedOnDevice(true);
+          setStatus('UNLOCKED');
+        } else {
+          setVaultKey(null);
+          setRememberedOnDevice(false);
+          setStatus('LOCKED');
+        }
       } catch (err) {
         console.error('Failed to load vault metadata', err);
         if (!cancelled) {
@@ -55,13 +81,24 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
   }, [user, isCloudEnabled]);
 
   const setupVault = useCallback(
-    async (passphrase: string): Promise<{ recoveryCode: string }> => {
+    async (
+      passphrase: string,
+      rememberDevice: boolean = true,
+    ): Promise<{ recoveryCode: string }> => {
       if (!user) throw new Error('Must be signed in to set up your encryption vault.');
 
       const key = await generateVaultKey();
       const recoveryCode = generateRecoveryCode();
       const newMetadata = await createVaultMetadata(key, passphrase, recoveryCode);
       await FirebaseService.saveVaultMetadataToCloud(user.uid, newMetadata);
+
+      if (rememberDevice) {
+        await saveDeviceVaultKey(user.uid, key);
+        setRememberedOnDevice(true);
+      } else {
+        await clearDeviceVaultKey(user.uid);
+        setRememberedOnDevice(false);
+      }
 
       setMetadata(newMetadata);
       setVaultKey(key);
@@ -73,25 +110,43 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
   );
 
   const unlockWithPassphrase = useCallback(
-    async (passphrase: string): Promise<void> => {
-      if (!metadata) throw new Error('Vault is not initialized yet.');
+    async (passphrase: string, rememberDevice: boolean = true): Promise<void> => {
+      if (!user || !metadata) throw new Error('Vault is not initialized yet.');
       const key = await unlockVaultWithPassphrase(metadata, passphrase);
+
+      if (rememberDevice) {
+        await saveDeviceVaultKey(user.uid, key);
+        setRememberedOnDevice(true);
+      } else {
+        await clearDeviceVaultKey(user.uid);
+        setRememberedOnDevice(false);
+      }
+
       setVaultKey(key);
       setStatus('UNLOCKED');
     },
-    [metadata],
+    [user, metadata],
   );
 
   const unlockWithRecovery = useCallback(
-    async (recoveryCode: string): Promise<CryptoKey> => {
-      if (!metadata) throw new Error('Vault is not initialized yet.');
+    async (recoveryCode: string, rememberDevice: boolean = true): Promise<CryptoKey> => {
+      if (!user || !metadata) throw new Error('Vault is not initialized yet.');
       const key = await unlockVaultWithRecoveryCode(metadata, recoveryCode);
+
+      if (rememberDevice) {
+        await saveDeviceVaultKey(user.uid, key);
+        setRememberedOnDevice(true);
+      } else {
+        await clearDeviceVaultKey(user.uid);
+        setRememberedOnDevice(false);
+      }
+
       setVaultKey(key);
       setAwaitingPassphraseReset(true);
       setStatus('UNLOCKED');
       return key;
     },
-    [metadata],
+    [user, metadata],
   );
 
   const updatePassphrase = useCallback(
@@ -116,9 +171,13 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
     setAwaitingPassphraseReset(false);
   }, []);
 
-  const lockVault = useCallback(() => {
+  const lockVault = useCallback(async () => {
     clearImageCache();
+    if (user) {
+      await clearDeviceVaultKey(user.uid);
+    }
     setVaultKey(null);
+    setRememberedOnDevice(false);
     setPendingRecoveryCode(null);
     setAwaitingPassphraseReset(false);
     if (metadata) {
@@ -126,12 +185,13 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
     } else if (isCloudEnabled) {
       setStatus('NEEDS_SETUP');
     }
-  }, [metadata, isCloudEnabled]);
+  }, [user, metadata, isCloudEnabled]);
 
   return {
     status,
     metadata,
     vaultKey,
+    rememberedOnDevice,
     pendingRecoveryCode,
     awaitingPassphraseReset,
     acknowledgeRecoveryCode,

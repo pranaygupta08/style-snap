@@ -77,6 +77,21 @@ export async function generateVaultKey(): Promise<CryptoKey> {
 }
 
 /**
+ * Converts an extractable CryptoKey into a non-extractable CryptoKey.
+ * Safe to store in IndexedDB on a trusted device because raw key bytes
+ * cannot be exported back out via JavaScript (`exportKey` will reject).
+ */
+export async function toNonExtractableKey(key: CryptoKey): Promise<CryptoKey> {
+  if (!key.extractable) return key;
+  const subtle = getSubtle();
+  const raw = await subtle.exportKey('raw', key);
+  return subtle.importKey('raw', raw, { name: 'AES-GCM', length: 256 }, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+}
+
+/**
  * Generates a 128-bit recovery code formatted as 8 groups of 4 uppercase hex characters.
  * Example: "A3F9-1C02-88DE-44B1-90FF-2A7E-6C13-D548"
  */
