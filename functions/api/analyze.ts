@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   errorResponse,
   jsonResponse,
+  parseJsonFromModel,
   readJsonBody,
   requireApiKey,
   withAuth,
@@ -59,5 +60,5 @@ export const onRequestPost = (context: { request: Request; env: Env }) =>
       return errorResponse('No analysis returned from AI model.', 502, 'EMPTY_RESPONSE');
     }
 
-    return jsonResponse({ analysis: JSON.parse(response.text), usage });
+    return jsonResponse({ analysis: parseJsonFromModel(response.text), usage });
   });

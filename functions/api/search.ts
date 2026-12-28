@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   errorResponse,
   jsonResponse,
+  parseJsonFromModel,
   readJsonBody,
   requireApiKey,
   withAuth,
@@ -66,6 +67,8 @@ If no items match, return an empty array.`,
       },
     });
 
-    const parsed = response.text ? (JSON.parse(response.text) as { ids?: string[] }) : { ids: [] };
+    const parsed = response.text
+      ? parseJsonFromModel<{ ids?: string[] }>(response.text)
+      : { ids: [] };
     return jsonResponse({ ids: parsed.ids || [], usage });
   });

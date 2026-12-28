@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   errorResponse,
   jsonResponse,
+  parseJsonFromModel,
   readJsonBody,
   requireApiKey,
   withAuth,
@@ -127,5 +128,5 @@ Skip heavily obscured, tiny, or blurry garments.`,
       return errorResponse('No detection result returned from AI model.', 502, 'EMPTY_RESPONSE');
     }
 
-    return jsonResponse({ result: JSON.parse(response.text), usage });
+    return jsonResponse({ result: parseJsonFromModel(response.text), usage });
   });

@@ -1,8 +1,8 @@
 import { Env } from './types';
 
-export const DEFAULT_TEXT_MODEL = 'gemini-2.5-flash';
-export const DEFAULT_IMAGE_MODEL = 'gemini-2.5-flash-image';
-export const DEFAULT_LIVE_MODEL = 'gemini-live-2.5-flash-native-audio';
+export const DEFAULT_TEXT_MODEL = 'gemini-3.5-flash-lite';
+export const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
+export const DEFAULT_LIVE_MODEL = 'gemini-live-1';
 
 export function getModels(env: Env) {
   return {

@@ -21,6 +21,22 @@ export function errorResponse(
   return jsonResponse({ error: message, code, ...extra }, status);
 }
 
+function sanitizeErrorMessage(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+function getUpstreamStatus(err: unknown): number | null {
+  if (!err || typeof err !== 'object') return null;
+  const candidate = (err as { status?: unknown }).status;
+  return typeof candidate === 'number' && candidate >= 400 && candidate < 600
+    ? candidate
+    : null;
+}
+
 export function handleError(err: unknown): Response {
   if (err instanceof AuthError) {
     return errorResponse(err.message, err.status, err.code);
@@ -29,7 +45,29 @@ export function handleError(err: unknown): Response {
     return errorResponse(err.message, 429, err.code, { usage: err.usage });
   }
   console.error('API proxy error:', err);
+
+  const upstreamStatus = getUpstreamStatus(err);
+  if (upstreamStatus !== null && err instanceof Error) {
+    const safeMsg = sanitizeErrorMessage(err.message);
+    const httpStatus = upstreamStatus === 429 ? 429 : 502;
+    return errorResponse(
+      safeMsg ? `AI service error (${upstreamStatus}): ${safeMsg}` : `AI service error (${upstreamStatus}).`,
+      httpStatus,
+      'UPSTREAM_AI_ERROR',
+      { upstreamStatus },
+    );
+  }
+
   return errorResponse('Internal AI service error.', 500, 'INTERNAL_ERROR');
+}
+
+export function parseJsonFromModel<T>(raw: string): T {
+  const trimmed = raw.trim();
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '')
+    .trim();
+  return JSON.parse(unfenced) as T;
 }
 
 export function requireApiKey(env: Env): string {

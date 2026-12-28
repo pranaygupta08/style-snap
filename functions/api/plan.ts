@@ -2,6 +2,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   errorResponse,
   jsonResponse,
+  parseJsonFromModel,
   readJsonBody,
   requireApiKey,
   withAuth,
@@ -81,5 +82,5 @@ Return JSON format.`;
       return errorResponse('No recommendation returned from AI model.', 502, 'EMPTY_RESPONSE');
     }
 
-    return jsonResponse({ recommendation: JSON.parse(response.text), usage });
+    return jsonResponse({ recommendation: parseJsonFromModel(response.text), usage });
   });
