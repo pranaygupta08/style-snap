@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { ClothingItem, Collection, ClothingCategory } from '../types';
+import { getWearScoreColor, normalizeWearScore } from '../services/wearScore';
 import { Grid, Trash2, X, Save, Plus, Tag, Folder, Edit2, Check, FolderPlus, Search, Sparkles, Filter, Loader2, RefreshCcw, Activity, ShoppingBag, AlertTriangle } from 'lucide-react';
 import { GoogleGenAI, Type } from '@google/genai';
 
@@ -15,13 +16,6 @@ interface WardrobeGalleryProps {
   onDeleteCollection?: (id: string) => void;
   onToggleItemCollection?: (itemId: string, collectionId: string) => void;
 }
-
-// Helper to determine Wear Score Color
-const getWearScoreColor = (score: number) => {
-  if (score > 75) return 'bg-green-500';
-  if (score > 40) return 'bg-yellow-500';
-  return 'bg-red-500';
-};
 
 export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({ 
   items, 
@@ -75,15 +69,13 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
     isDestructive: false
   });
 
-  // Sync state when selected item changes
-  useEffect(() => {
-    if (selectedItem) {
-      setEditDescription(selectedItem.description);
-      setEditBrand(selectedItem.brand || '');
-      setEditTags([...selectedItem.tags]);
-      setNewTagInput('');
-    }
-  }, [selectedItem]);
+  const openItemEditor = (item: ClothingItem) => {
+    setSelectedItem(item);
+    setEditDescription(item.description);
+    setEditBrand(item.brand || '');
+    setEditTags([...item.tags]);
+    setNewTagInput('');
+  };
 
   // Extract unique colors from items for the filter dropdown
   const availableColors = useMemo(() => {
@@ -507,7 +499,7 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                 {displayedItems.map((item) => (
                   <div 
                     key={item.id} 
-                    onClick={() => setSelectedItem(item)}
+                    onClick={() => openItemEditor(item)}
                     className="group bg-gray-800 rounded-lg overflow-hidden border border-gray-700 hover:border-pink-500/50 transition-all relative cursor-pointer active:scale-95 shadow-md"
                   >
                     <div className="aspect-square relative overflow-hidden bg-black">
@@ -525,8 +517,8 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                       {/* Wear Score Indicator */}
                       <div className="absolute bottom-0 left-0 right-0 h-1 bg-gray-700">
                         <div 
-                          className={`h-full ${getWearScoreColor(item.wearScore || 100)}`} 
-                          style={{ width: `${item.wearScore || 100}%` }} 
+                          className={`h-full ${getWearScoreColor(item.wearScore)}`} 
+                          style={{ width: `${normalizeWearScore(item.wearScore)}%` }} 
                         />
                       </div>
 
@@ -553,8 +545,8 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                     <div className="p-3">
                       <div className="flex justify-between items-center mb-1">
                         <h4 className="text-white text-sm font-medium truncate flex-1 mr-2">{item.description}</h4>
-                        <span className={`text-[10px] px-1 rounded ${getWearScoreColor(item.wearScore || 100)} text-white font-bold`}>
-                           {item.wearScore || 100}%
+                        <span className={`text-[10px] px-1 rounded ${getWearScoreColor(item.wearScore)} text-white font-bold`}>
+                           {normalizeWearScore(item.wearScore)}%
                         </span>
                       </div>
                       {item.brand && <p className="text-[10px] text-gray-500 font-medium mb-1 uppercase tracking-wide">{item.brand}</p>}
@@ -654,10 +646,10 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                         <span className="text-xs font-bold uppercase text-gray-400">Wear Score</span>
                       </div>
                       <div className="h-2 w-full bg-gray-700 rounded-full overflow-hidden">
-                         <div className={`h-full ${getWearScoreColor(selectedItem.wearScore || 100)}`} style={{ width: `${selectedItem.wearScore || 100}%` }}></div>
+                         <div className={`h-full ${getWearScoreColor(selectedItem.wearScore)}`} style={{ width: `${normalizeWearScore(selectedItem.wearScore)}%` }}></div>
                       </div>
                       <div className="flex justify-between mt-1">
-                        <span className="text-white text-lg font-mono">{selectedItem.wearScore || 100}</span>
+                        <span className="text-white text-lg font-mono">{normalizeWearScore(selectedItem.wearScore)}</span>
                         {selectedItem.lastWornDate && (
                            <span className="text-[10px] text-gray-500 self-end">
                              Last worn: {new Date(selectedItem.lastWornDate).toLocaleDateString()}

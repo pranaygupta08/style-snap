@@ -1,9 +1,0 @@
-{
-  "name": "StyleSnapbyPG",
-  "description": "An AI-powered digital wardrobe that organizes your clothes and features a real-time voice stylist assistant.",
-  "requestFramePermissions": [
-    "camera",
-    "microphone"
-  ],
-  "majorCapabilities": []
-}

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { Camera, Upload, Loader2, CheckCircle, Shirt, Sparkles, Scissors, X, Plus, Tag as TagIcon, ShoppingBag, Folder, Wand2, RotateCcw } from 'lucide-react';
 import { GoogleGenAI, Type } from '@google/genai';
 // @ts-ignore
@@ -80,12 +80,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  // Set default collection when collections load or change
-  useEffect(() => {
-    if (collections.length > 0 && !selectedCollectionId) {
-      setSelectedCollectionId(collections[0].id);
-    }
-  }, [collections, selectedCollectionId]);
+  const effectiveCollectionId = selectedCollectionId || collections[0]?.id || '';
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -304,7 +299,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
         lastWornDate: undefined
       };
       
-      await onAddItem(newItem, selectedCollectionId || undefined);
+      await onAddItem(newItem, effectiveCollectionId || undefined);
       
       // Reset
       setImagePreview(null);
@@ -504,7 +499,7 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
                        <Folder className="w-4 h-4" />
                      </div>
                      <select
-                       value={selectedCollectionId}
+                       value={effectiveCollectionId}
                        onChange={(e) => setSelectedCollectionId(e.target.value)}
                        className="w-full bg-gray-900 border border-gray-700 rounded-lg py-2 pl-9 pr-4 text-sm text-white focus:outline-none focus:border-pink-500 appearance-none"
                      >

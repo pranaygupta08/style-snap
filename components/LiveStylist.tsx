@@ -21,7 +21,7 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
   const [mode, setMode] = useState<'CHAT' | 'VOICE'>('CHAT');
   
   // --- CHAT STATE ---
-  const [messages, setMessages] = useState<ChatMessage[]>([{
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [{
     id: 'intro',
     role: 'model',
     text: "Hi! I'm Vogue, your personal AI stylist. I can see your wardrobe collection. Ask me for outfit ideas, fashion advice, or current trends!",

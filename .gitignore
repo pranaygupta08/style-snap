@@ -7,10 +7,26 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & build
 node_modules
 dist
 dist-ssr
+coverage
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
 *.local
+*.pem
+*service-account*.json
+*serviceAccount*.json
+
+# Firebase & Cloudflare local state
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+.wrangler/
 
 # Editor directories and files
 .vscode/*

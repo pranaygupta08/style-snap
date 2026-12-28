@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ClothingItem } from '../types';
 import { GoogleGenAI, Type } from '@google/genai';
+import { normalizeWearScore } from '../services/wearScore';
 import { Calendar, Sparkles, Loader2, Shirt, CheckCircle, ArrowRight, Activity } from 'lucide-react';
 
 interface OccasionPlannerProps {
@@ -47,7 +48,7 @@ export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems,
         color: i.color,
         category: i.category,
         tags: i.tags,
-        score: i.wearScore || 100 // Let AI know condition
+        score: normalizeWearScore(i.wearScore) // Let AI know condition
       }));
 
       const prompt = `
@@ -210,7 +211,7 @@ export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems,
                         <p className="text-sm font-medium text-white truncate">{item.description}</p>
                         <div className="flex items-center gap-1 mt-1 text-xs text-gray-500">
                           <Activity className="w-3 h-3 text-pink-400" />
-                          <span>Score: {item.wearScore || 100}</span>
+                          <span>Score: {normalizeWearScore(item.wearScore)}</span>
                         </div>
                       </div>
                    </div>
