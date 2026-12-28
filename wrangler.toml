@@ -13,7 +13,7 @@ REQUIRE_VERIFIED_EMAIL = "true"
 # Create a KV namespace in Cloudflare Dashboard or via:
 #   npx wrangler kv namespace create QUOTA_KV
 # Then uncomment and paste the returned IDs below:
-# [[kv_namespaces]]
-# binding = "QUOTA_KV"
-# id = "YOUR_KV_NAMESPACE_ID"
-# preview_id = "YOUR_PREVIEW_KV_NAMESPACE_ID"
+[[kv_namespaces]]
+binding = "QUOTA_KV"
+id = "2618487f97b64b95bf1f407066487e2a"
+preview_id = "945082a70973418c83741e44c530bb59"
