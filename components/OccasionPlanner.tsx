@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClothingItem } from '../types';
-import { GoogleGenAI, Type } from '@google/genai';
+import { planOutfit, AiApiError } from '../services/aiClient';
 import { normalizeWearScore } from '../services/wearScore';
 import { Calendar, Sparkles, Loader2, Shirt, CheckCircle, ArrowRight, Activity } from 'lucide-react';
 
@@ -40,8 +40,6 @@ export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems,
     setIsAccepted(false);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
       const inventory = wardrobeItems.map(i => ({
         id: i.id,
         desc: i.description,
@@ -51,48 +49,17 @@ export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems,
         score: normalizeWearScore(i.wearScore) // Let AI know condition
       }));
 
-      const prompt = `
-        You are a stylist.
-        Wardrobe Inventory: ${JSON.stringify(inventory)}
-        
-        Task: Create the best outfit for the following occasion.
-        Occasion: ${occasion}
-        Date: ${date} (Consider potential weather if applicable conceptually)
-        Vibe/Theme: ${vibe || "Not specified"}
-        
-        Rules:
-        1. Select 2-4 items that make a complete outfit (Top + Bottom + Shoes, or Dress + Shoes, etc.).
-        2. Prefer items with higher 'score' (condition) unless a lower score item fits the vibe perfectly.
-        3. Explain why this outfit works.
-        
-        Return JSON format.
-      `;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: { parts: [{ text: prompt }] },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              itemIds: { type: Type.ARRAY, items: { type: Type.STRING } },
-              reasoning: { type: Type.STRING },
-              outfitName: { type: Type.STRING }
-            },
-            required: ['itemIds', 'reasoning', 'outfitName']
-          }
-        }
+      const result = await planOutfit({
+        occasion,
+        date,
+        vibe: vibe || undefined,
+        inventory,
       });
-
-      if (response.text) {
-        const result = JSON.parse(response.text);
-        setRecommendation(result);
-      }
+      setRecommendation(result.recommendation);
 
     } catch (error) {
       console.error("Planning failed", error);
-      alert("AI Stylist is busy. Try again.");
+      alert(error instanceof AiApiError ? error.message : "AI Stylist is busy. Try again.");
     } finally {
       setIsGenerating(false);
     }

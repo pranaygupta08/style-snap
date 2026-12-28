@@ -31,8 +31,30 @@ An AI-powered digital wardrobe web app built with React, TypeScript, Vite, Fireb
 - `npm run lint` — Run ESLint
 - `npm run test` — Run Vitest unit tests once
 
+## Cloudflare Pages Deployment (Phase 1 AI Proxy)
+All Gemini API calls run server-side in `functions/api/*` and require a verified Firebase ID token:
+1. Create a KV namespace for quota counters:
+   ```bash
+   npx wrangler kv namespace create QUOTA_KV
+   ```
+   Copy the returned ID into `wrangler.toml`.
+2. Store your server-only Gemini API key as a Cloudflare secret (never commit it):
+   ```bash
+   npx wrangler pages secret put GEMINI_API_KEY
+   ```
+3. Deploy:
+   ```bash
+   npm run build && npx wrangler pages deploy dist
+   ```
+For local full-stack testing with `/api/*` functions, run:
+```bash
+npx wrangler pages dev dist --binding QUOTA_KV
+```
+(Add `GEMINI_API_KEY=...` to a gitignored `.dev.vars` file for local `wrangler` runs.)
+
 ## Architecture
-- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4
+- **Frontend:** React 19, TypeScript, Vite 6, Tailwind CSS v4 (no Gemini API key in browser bundle)
+- **AI Proxy:** Cloudflare Pages Functions (`/functions/api/*`) verifying Firebase ID tokens via Google public JWKS (`jose`) + KV quotas (10 AI images/day per user, 220/month global)
+- **Voice Stylist:** Single-use ephemeral tokens minted by `/api/live-token` with locked model/system prompt constraints
 - **Backend / Persistence:** Firebase Auth, Firestore (`wardrobe`, `collections`), Cloud Storage (`{uid}/...`), with offline `localStorage` fallback
 - **Security rules:** Version-controlled in `firestore.rules` and `storage.rules`
-- **AI:** `@google/genai` (moving server-side behind Cloudflare Pages Functions in Phase 1)

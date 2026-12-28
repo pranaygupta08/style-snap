@@ -118,6 +118,11 @@ export const signInWithGoogle = async () => {
   return signInWithPopup(auth, provider);
 };
 
+export const getCurrentIdToken = async (): Promise<string | null> => {
+  if (!auth?.currentUser) return null;
+  return auth.currentUser.getIdToken();
+};
+
 // --- STORAGE ---
 export const uploadImageToCloud = async (userId: string, imageBase64: string): Promise<string> => {
   if (!storage) throw new Error('Cloud storage not configured');

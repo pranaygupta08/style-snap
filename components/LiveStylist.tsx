@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { GoogleGenAI, LiveServerMessage, Modality } from '@google/genai';
-import { Mic, MicOff, Radio, XCircle, Sparkles, Send, Bot, User, Globe, ArrowLeft, Loader2, StopCircle, ChevronDown } from 'lucide-react';
+import { GoogleGenAI, LiveServerMessage } from '@google/genai';
+import { Mic, Sparkles, Send, Bot, User, Globe, StopCircle, ChevronDown } from 'lucide-react';
 import { base64ToBytes, createPcmBlob, decodeAudioData } from '../services/audioUtils';
+import { chatWithStylist, createLiveToken, AiApiError } from '../services/aiClient';
 import { ClothingItem } from '../types';
 
 interface LiveStylistProps {
@@ -32,7 +33,6 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // --- VOICE STATE ---
-  const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [isTalking, setIsTalking] = useState(false);
   
@@ -78,43 +78,21 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
     setIsTyping(true);
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
-      // We use a fresh model instance for chat to allow search grounding
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
-          ...messages.filter(m => m.id !== 'intro').map(m => ({
-            role: m.role,
-            parts: [{ text: m.text }]
-          })),
-          { role: 'user', parts: [{ text: inputText }] }
-        ],
-        config: {
-          systemInstruction: `You are Vogue, an expert fashion stylist. 
-          ${wardrobeContext}
-          
-          Your goal is to help the user dress better using their OWN clothes, but also suggest missing pieces if necessary.
-          You have access to Google Search to find current weather, trends, or celebrity styles.
-          Always prioritize items from the user's wardrobe in your suggestions.
-          Keep responses friendly, stylish, and concise (under 150 words usually).`,
-          tools: [{ googleSearch: {} }] // Enable Internet Access
-        }
+      const result = await chatWithStylist({
+        history: messages.filter(m => m.id !== 'intro').map(m => ({
+          role: m.role,
+          text: m.text,
+        })),
+        message: userMsg.text,
+        wardrobeContext,
       });
-
-      const responseText = response.text || "I'm having trouble thinking of a style right now.";
-      
-      // Extract search sources if available
-      const sources = response.candidates?.[0]?.groundingMetadata?.groundingChunks
-        ?.map((chunk: any) => chunk.web ? { uri: chunk.web.uri, title: chunk.web.title } : null)
-        .filter(Boolean) as { uri: string; title: string }[];
 
       const modelMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         role: 'model',
-        text: responseText,
+        text: result.text,
         timestamp: Date.now(),
-        sources: sources
+        sources: result.sources,
       };
 
       setMessages(prev => [...prev, modelMsg]);
@@ -124,7 +102,9 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
       setMessages(prev => [...prev, {
         id: Date.now().toString(),
         role: 'model',
-        text: "Sorry, I couldn't connect to the fashion server. Please try again.",
+        text: error instanceof AiApiError
+          ? error.message
+          : "Sorry, I couldn't connect to the fashion server. Please try again.",
         timestamp: Date.now()
       }]);
     } finally {
@@ -134,7 +114,6 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
 
   // --- VOICE LOGIC (LIVE API) ---
   const cleanupVoice = () => {
-    setIsVoiceActive(false);
     setIsTalking(false);
 
     if (streamRef.current) {
@@ -184,14 +163,14 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      const { token, model } = await createLiveToken(wardrobeContext);
+      const ai = new GoogleGenAI({ apiKey: token, apiVersion: 'v1beta' });
       
       const sessionPromise = ai.live.connect({
-        model: 'gemini-2.5-flash-native-audio-preview-09-2025',
+        model,
         callbacks: {
           onopen: () => {
             console.log('Live Session Opened');
-            setIsVoiceActive(true);
             
             if (!inputContextRef.current || !streamRef.current) return;
             
@@ -257,15 +236,6 @@ export const LiveStylist: React.FC<LiveStylistProps> = ({ wardrobeItems, onClose
             cleanupVoice();
           }
         },
-        config: {
-          responseModalities: [Modality.AUDIO],
-          speechConfig: {
-            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } }
-          },
-          systemInstruction: `You are a high-energy, helpful fashion stylist named Vogue. 
-          ${wardrobeContext}
-          Help the user pick outfits from their wardrobe. Be concise and conversational.`,
-        }
       });
       
       sessionRef.current = sessionPromise;

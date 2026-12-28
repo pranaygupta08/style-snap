@@ -7,6 +7,7 @@ import { OccasionPlanner } from './components/OccasionPlanner';
 import { Login } from './components/Login';
 import { ToastProvider } from './components/Toast';
 import { useWardrobe } from './hooks/useWardrobe';
+import { useAiUsage } from './hooks/useAiUsage';
 import {
   LayoutGrid,
   Camera,
@@ -69,6 +70,7 @@ function StyleSnapApp() {
   });
   const [isCloudEnabled] = useState(() => FirebaseService.isCloudStorageEnabled());
 
+  const { usage: aiUsage, setUsage: setAiUsage } = useAiUsage(Boolean(user) && isCloudEnabled);
   const {
     wardrobe,
     collections,
@@ -203,6 +205,8 @@ function StyleSnapApp() {
             collections={collections}
             brands={brands}
             onAddBrand={handleAddBrand}
+            aiUsage={aiUsage}
+            onUsageUpdate={setAiUsage}
           />
         )}
         {view === AppView.PLANNER && (

@@ -1,0 +1,19 @@
+name = "stylesnapbypg"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+[vars]
+FIREBASE_PROJECT_ID = "online-wardrobe-pg"
+DAILY_IMAGE_LIMIT = "10"
+MONTHLY_GLOBAL_IMAGE_LIMIT = "220"
+DAILY_TEXT_LIMIT = "60"
+REQUIRE_VERIFIED_EMAIL = "true"
+
+# Create a KV namespace in Cloudflare Dashboard or via:
+#   npx wrangler kv namespace create QUOTA_KV
+# Then uncomment and paste the returned IDs below:
+# [[kv_namespaces]]
+# binding = "QUOTA_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+# preview_id = "YOUR_PREVIEW_KV_NAMESPACE_ID"

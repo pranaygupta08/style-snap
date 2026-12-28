@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { ClothingItem, Collection, ClothingCategory } from '../types';
 import { getWearScoreColor, normalizeWearScore } from '../services/wearScore';
 import { Grid, Trash2, X, Save, Plus, Tag, Folder, Edit2, Check, FolderPlus, Search, Sparkles, Filter, Loader2, RefreshCcw, Activity, ShoppingBag, AlertTriangle } from 'lucide-react';
-import { GoogleGenAI, Type } from '@google/genai';
+import { searchWardrobe } from '../services/aiClient';
 
 interface WardrobeGalleryProps {
   items: ClothingItem[];
@@ -91,9 +91,6 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
     setAiMatchedIds(null); // Reset previous AI results
 
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      
-      // Prepare lightweight inventory for the model
       const inventory = items.map(item => ({
         id: item.id,
         desc: item.description,
@@ -103,39 +100,8 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
         brand: item.brand
       }));
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: {
-          parts: [{
-            text: `
-              I have a wardrobe with these items: ${JSON.stringify(inventory)}.
-              
-              The user is searching for: "${searchQuery}".
-              
-              Return a JSON object containing an array of 'ids' of the items that match the user's intent. 
-              If the user asks for a specific style (e.g., "formal", "summer"), infer matches based on description and tags.
-              If no items match, return an empty array.
-            `
-          }]
-        },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              ids: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING }
-              }
-            }
-          }
-        }
-      });
-
-      if (response.text) {
-        const result = JSON.parse(response.text);
-        setAiMatchedIds(result.ids || []);
-      }
+      const result = await searchWardrobe(searchQuery, inventory);
+      setAiMatchedIds(result.ids || []);
     } catch (error) {
       console.error("AI Search Error", error);
       alert("AI Search failed. Falling back to text search.");

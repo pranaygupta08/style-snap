@@ -1,8 +1,8 @@
 import React, { useState, useRef } from 'react';
-import { Camera, Upload, Loader2, CheckCircle, Shirt, Sparkles, Scissors, X, Plus, Tag as TagIcon, ShoppingBag, Folder, Wand2, RotateCcw } from 'lucide-react';
-import { GoogleGenAI, Type } from '@google/genai';
+import { Camera, Upload, Loader2, CheckCircle, Shirt, Sparkles, Scissors, X, Plus, ShoppingBag, Folder, Wand2, RotateCcw } from 'lucide-react';
 // @ts-ignore
 import heic2any from 'heic2any';
+import { analyzeClothing, editClothingImage, extractClothingImage, AiUsageStatus, AiApiError } from '../services/aiClient';
 import { ClothingCategory, ClothingItem, AnalysisResult, Collection } from '../types';
 
 interface CameraCaptureProps {
@@ -10,6 +10,8 @@ interface CameraCaptureProps {
   collections: Collection[];
   brands: string[];
   onAddBrand: (brand: string) => void;
+  aiUsage?: AiUsageStatus | null;
+  onUsageUpdate?: (usage: AiUsageStatus) => void;
 }
 
 // Helper to resize images to prevent API payload limits on mobile
@@ -48,7 +50,14 @@ const resizeAndCompressImage = (file: Blob | File, maxWidth = 1024, quality = 0.
   });
 };
 
-export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collections, brands, onAddBrand }) => {
+export const CameraCapture: React.FC<CameraCaptureProps> = ({
+  onAddItem,
+  collections,
+  brands,
+  onAddBrand,
+  aiUsage,
+  onUsageUpdate,
+}) => {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   
   // Image State
@@ -134,78 +143,36 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
     
     setIsAnalyzing(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const base64Data = imagePreview.split(',')[1];
+      // Parallel server-proxied calls:
+      // 1. Metadata extraction (text quota)
+      // 2. Ghost-mannequin cutout (image quota)
+      const [metadataResult, extractionResult] = await Promise.all([
+        analyzeClothing(imagePreview, 'image/jpeg'),
+        extractClothingImage(imagePreview, 'image/jpeg'),
+      ]);
 
-      // Parallel Execution: 
-      // 1. Text Model for Metadata (JSON)
-      // 2. Image Model for Background Removal (Generative Editing)
-      
-      const metadataPromise = ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: {
-          parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: base64Data } },
-            { text: "Analyze this clothing item. Identify the category (Top, Bottom, Shoes, Outerwear, Accessory), primary color, a short description, and 3 fashion style tags." }
-          ]
-        },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              category: { type: Type.STRING, enum: Object.values(ClothingCategory) },
-              color: { type: Type.STRING },
-              description: { type: Type.STRING },
-              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-            },
-            required: ['category', 'color', 'description', 'tags']
-          }
-        }
-      });
+      onUsageUpdate?.(extractionResult.usage);
 
-      const imageExtractionPromise = ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: {
-          parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: base64Data } },
-            { text: "Edit this image to remove the background and the person wearing the item. Keep the clothing item looking 3D and volumetric, as if it is still being worn (ghost mannequin effect). Preserve natural folds, shadows, and lighting. Do not flatten the item. Place it on a solid white background." }
-          ]
-        }
-      });
+      setAnalysis(metadataResult.analysis);
+      setEditableTags(metadataResult.analysis.tags);
 
-      const [metadataResponse, imageExtractionResponse] = await Promise.all([metadataPromise, imageExtractionPromise]);
-
-      // Process Metadata
-      if (metadataResponse.text) {
-        const result = JSON.parse(metadataResponse.text) as AnalysisResult;
-        setAnalysis(result);
-        setEditableTags(result.tags);
-      }
-
-      // Process Extracted Image
-      let extractedImageUrl: string | null = null;
-      if (imageExtractionResponse.candidates?.[0]?.content?.parts) {
-        for (const part of imageExtractionResponse.candidates[0].content.parts) {
-          if (part.inlineData) {
-             extractedImageUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-             break;
-          }
-        }
-      }
-
+      const extractedImageUrl = extractionResult.imageDataUrl;
       if (extractedImageUrl) {
         setProcessedImage(extractedImageUrl);
         setOriginalExtractedImage(extractedImageUrl);
       } else {
-        // Fallback to original if extraction failed
         setProcessedImage(imagePreview);
         setOriginalExtractedImage(imagePreview);
       }
 
     } catch (error) {
       console.error("Analysis failed", error);
-      alert("Failed to analyze image. Please ensure you have a stable internet connection and try again.");
+      if (error instanceof AiApiError) {
+        if (error.usage) onUsageUpdate?.(error.usage);
+        alert(error.message);
+      } else {
+        alert("Failed to analyze image. Please ensure you have a stable internet connection and try again.");
+      }
     } finally {
       setIsAnalyzing(false);
     }
@@ -216,39 +183,18 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
 
     setIsEditingImage(true);
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-      const base64Data = processedImage.split(',')[1];
-      
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: {
-          parts: [
-            { inlineData: { mimeType: 'image/png', data: base64Data } },
-            { text: `Edit this clothing image based on the following instruction: "${editPrompt}". IMPORTANT: Maintain the 3D, volumetric, ghost mannequin effect. Do not flatten the image. Keep a white background.` }
-          ]
-        }
-      });
-
-      let editedImageUrl: string | null = null;
-      if (response.candidates?.[0]?.content?.parts) {
-        for (const part of response.candidates[0].content.parts) {
-          if (part.inlineData) {
-            editedImageUrl = `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`;
-            break;
-          }
-        }
-      }
-
-      if (editedImageUrl) {
-        setProcessedImage(editedImageUrl);
-        setEditPrompt(''); // Clear prompt on success
-      } else {
-        alert("Could not generate edits. Please try a different prompt.");
-      }
-
+      const result = await editClothingImage(processedImage, editPrompt, 'image/png');
+      onUsageUpdate?.(result.usage);
+      setProcessedImage(result.imageDataUrl);
+      setEditPrompt(''); // Clear prompt on success
     } catch (error) {
       console.error("Image edit failed", error);
-      alert("Failed to edit image.");
+      if (error instanceof AiApiError) {
+        if (error.usage) onUsageUpdate?.(error.usage);
+        alert(error.message);
+      } else {
+        alert("Failed to edit image.");
+      }
     } finally {
       setIsEditingImage(false);
     }
@@ -319,7 +265,23 @@ export const CameraCapture: React.FC<CameraCaptureProps> = ({ onAddItem, collect
 
   return (
     <div className="flex flex-col h-full p-6 pb-32 bg-gray-900 overflow-y-auto scrollbar-hide">
-      <h2 className="text-2xl text-white font-light mb-6">Add New Item</h2>
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-2xl text-white font-light">Add New Item</h2>
+        {aiUsage && (
+          <span
+            className={`text-xs px-2.5 py-1 rounded-full border ${
+              aiUsage.globalCapReached || aiUsage.dailyImagesRemaining === 0
+                ? 'bg-red-900/30 border-red-500/40 text-red-200'
+                : 'bg-gray-800 border-gray-700 text-gray-300'
+            }`}
+            title="Daily AI image generation quota"
+          >
+            {aiUsage.globalCapReached
+              ? 'Demo cap reached'
+              : `${aiUsage.dailyImagesRemaining} / ${aiUsage.dailyImagesLimit} AI images left`}
+          </span>
+        )}
+      </div>
 
       {!imagePreview ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-6 border-2 border-dashed border-gray-700 rounded-xl bg-gray-800/50 p-8 relative min-h-[50vh]">
