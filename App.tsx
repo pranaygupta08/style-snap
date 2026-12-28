@@ -8,10 +8,12 @@ import { Login } from './components/Login';
 import { ToastProvider, useToast } from './components/Toast';
 import { VaultModal } from './components/VaultModal';
 import { PrivacyModal } from './components/PrivacyModal';
+import { BootstrapWizard } from './components/BootstrapWizard';
 import { useWardrobe } from './hooks/useWardrobe';
 import { useVault } from './hooks/useVault';
 import { useAiUsage } from './hooks/useAiUsage';
 import { clearImageCache } from './services/imageCache';
+import { clearReferencePhoto } from './services/referencePhotoStore';
 import {
   LayoutGrid,
   Camera,
@@ -65,6 +67,7 @@ function StyleSnapApp() {
   const [isStylistOpen, setIsStylistOpen] = useState(false);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
+  const [isBootstrapOpen, setIsBootstrapOpen] = useState(false);
   const [brands, setBrands] = useState<string[]>(() => {
     try {
       const savedCustomBrands = localStorage.getItem('custom_brands');
@@ -158,6 +161,7 @@ function StyleSnapApp() {
     if (!user) return;
     try {
       clearImageCache();
+      await clearReferencePhoto(user.uid);
       if (isCloudEnabled) {
         await FirebaseService.deleteAllUserDataFromCloud(user.uid);
       } else {
@@ -260,6 +264,7 @@ function StyleSnapApp() {
             brands={brands}
             vaultKey={vault.vaultKey}
             onRequestUnlock={() => setIsVaultModalOpen(true)}
+            onOpenBootstrap={() => setIsBootstrapOpen(true)}
             onAddBrand={handleAddBrand}
             onDeleteItem={deleteItem}
             onUpdateItem={updateItem}
@@ -384,6 +389,20 @@ function StyleSnapApp() {
         onEncryptExisting={migrateLegacyPhotos}
         onDeleteAllData={handleDeleteAllData}
       />
+
+      {/* Face-Matched Closet Bootstrap Wizard (max 5 photos) */}
+      {user && (
+        <BootstrapWizard
+          isOpen={isBootstrapOpen}
+          onClose={() => setIsBootstrapOpen(false)}
+          userId={user.uid}
+          existingItems={wardrobe}
+          onSaveItem={(item) => addItem(item)}
+          aiUsage={aiUsage}
+          onUsageUpdate={setAiUsage}
+          onOpenPlanner={() => setView(AppView.PLANNER)}
+        />
+      )}
     </div>
   );
 }

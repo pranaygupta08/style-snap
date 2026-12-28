@@ -11,6 +11,7 @@ interface WardrobeGalleryProps {
   brands: string[];
   vaultKey?: CryptoKey | null;
   onRequestUnlock?: () => void;
+  onOpenBootstrap?: () => void;
   onAddBrand: (brand: string) => void;
   onDeleteItem?: (id: string) => void;
   onUpdateItem?: (id: string, updates: Partial<ClothingItem>) => void;
@@ -26,6 +27,7 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
   brands,
   vaultKey = null,
   onRequestUnlock,
+  onOpenBootstrap,
   onAddBrand,
   onDeleteItem, 
   onUpdateItem,
@@ -251,7 +253,20 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
           <Grid className="w-10 h-10 text-gray-600" />
         </div>
         <h3 className="text-xl font-semibold text-gray-300 mb-2">Wardrobe Empty</h3>
-        <p className="text-sm max-w-xs">Snap some photos of your clothes to build your digital closet!</p>
+        <p className="text-sm max-w-xs mb-6">
+          Snap individual clothes, or import up to 5 existing photos and let AI pull out your
+          outfits automatically!
+        </p>
+        {onOpenBootstrap && (
+          <button
+            type="button"
+            onClick={onOpenBootstrap}
+            className="px-6 py-3 bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 text-white rounded-xl text-sm font-medium shadow-lg shadow-pink-900/30 flex items-center gap-2 transition-all"
+          >
+            <Sparkles className="w-4 h-4" />
+            Head Start: Import from Photos
+          </button>
+        )}
       </div>
     );
   }
@@ -314,6 +329,18 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="text-sm">New</span>
+              </button>
+            )}
+
+            {onOpenBootstrap && (
+              <button
+                type="button"
+                onClick={onOpenBootstrap}
+                className="ml-auto px-3 py-1.5 rounded-full bg-gradient-to-r from-pink-600/20 to-indigo-600/20 text-pink-300 border border-pink-500/30 hover:border-pink-400 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                title="Import outfits from up to 5 existing photos"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="text-xs font-medium">Import Photos</span>
               </button>
             )}
           </div>

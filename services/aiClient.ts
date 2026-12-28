@@ -1,5 +1,21 @@
-import { AnalysisResult } from '../types';
+import { AnalysisResult, BoundingBox } from '../types';
 import { getCurrentIdToken } from './firebase';
+
+export interface DetectedGarment {
+  category: string;
+  color: string;
+  description: string;
+  tags: string[];
+  confidence: 'high' | 'medium' | 'low';
+  boundingBox: BoundingBox;
+}
+
+export interface DetectItemsResult {
+  userFound: boolean;
+  matchConfidence: 'high' | 'medium' | 'low';
+  isFullBodyCandidate: boolean;
+  items: DetectedGarment[];
+}
 
 export interface AiUsageStatus {
   dailyImagesUsed: number;
@@ -170,6 +186,18 @@ export async function generateTryOn(payload: {
   }>;
 }): Promise<{ imageDataUrl: string; usage: AiUsageStatus }> {
   return apiRequest('/api/tryon', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function detectItemsInPhoto(payload: {
+  imageBase64: string;
+  mimeType?: string;
+  referenceSelfieBase64?: string;
+  referenceSelfieMimeType?: string;
+}): Promise<{ result: DetectItemsResult; usage: AiUsageStatus }> {
+  return apiRequest('/api/detect-items', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
