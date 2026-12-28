@@ -1,13 +1,16 @@
 import React, { useState, useMemo } from 'react';
 import { ClothingItem, Collection, ClothingCategory } from '../types';
+import { SecureImage } from './SecureImage';
 import { getWearScoreColor, normalizeWearScore } from '../services/wearScore';
-import { Grid, Trash2, X, Save, Plus, Tag, Folder, Edit2, Check, FolderPlus, Search, Sparkles, Filter, Loader2, RefreshCcw, Activity, ShoppingBag, AlertTriangle } from 'lucide-react';
+import { Grid, Trash2, X, Save, Plus, Tag, Folder, Edit2, Check, FolderPlus, Search, Sparkles, Filter, Loader2, RefreshCcw, Activity, ShoppingBag, AlertTriangle, Lock } from 'lucide-react';
 import { searchWardrobe } from '../services/aiClient';
 
 interface WardrobeGalleryProps {
   items: ClothingItem[];
   collections?: Collection[];
   brands: string[];
+  vaultKey?: CryptoKey | null;
+  onRequestUnlock?: () => void;
   onAddBrand: (brand: string) => void;
   onDeleteItem?: (id: string) => void;
   onUpdateItem?: (id: string, updates: Partial<ClothingItem>) => void;
@@ -21,6 +24,8 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
   items, 
   collections = [],
   brands,
+  vaultKey = null,
+  onRequestUnlock,
   onAddBrand,
   onDeleteItem, 
   onUpdateItem,
@@ -469,12 +474,22 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                     className="group bg-gray-800 rounded-lg overflow-hidden border border-gray-700 hover:border-pink-500/50 transition-all relative cursor-pointer active:scale-95 shadow-md"
                   >
                     <div className="aspect-square relative overflow-hidden bg-black">
-                      <img 
-                        src={item.imageUrl} 
+                      <SecureImage
+                        item={item}
+                        vaultKey={vaultKey}
                         alt={item.description}
                         loading="lazy"
+                        onRequestUnlock={onRequestUnlock}
                         className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500"
                       />
+                      {item.encrypted && (
+                        <div
+                          className="absolute bottom-2 left-2 z-10 bg-black/60 text-emerald-400 p-1 rounded-full backdrop-blur-sm border border-emerald-500/20"
+                          title="End-to-end encrypted (AES-256-GCM)"
+                        >
+                          <Lock className="w-2.5 h-2.5" />
+                        </div>
+                      )}
                       
                       <div className="absolute top-2 right-2 z-10 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-sm border border-white/10">
                         {item.category}
@@ -574,9 +589,11 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
             
             {/* Left: Image */}
             <div className="w-full md:w-1/2 h-64 md:h-auto bg-black relative flex items-center justify-center p-4">
-              <img 
-                src={selectedItem.imageUrl} 
-                alt="Selected" 
+              <SecureImage
+                item={selectedItem}
+                vaultKey={vaultKey}
+                alt="Selected"
+                onRequestUnlock={onRequestUnlock}
                 className="max-w-full max-h-full object-contain"
               />
               <button 

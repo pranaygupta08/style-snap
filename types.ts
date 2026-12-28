@@ -9,7 +9,10 @@ export enum ClothingCategory {
 
 export interface ClothingItem {
   id: string;
-  imageUrl: string; // Base64 or URL
+  imageUrl: string; // Base64 (local/unsaved) or legacy URL; empty when encrypted in Storage
+  storagePath?: string; // Authenticated Firebase Storage path (no public ?token= URL)
+  imageMimeType?: string; // Original image MIME type (e.g. 'image/png', 'image/jpeg')
+  encrypted?: boolean; // True when stored blob is AES-256-GCM ciphertext
   category: ClothingCategory;
   color: string;
   brand?: string;

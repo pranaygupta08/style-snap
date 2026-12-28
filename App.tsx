@@ -5,9 +5,13 @@ import { WardrobeGallery } from './components/WardrobeGallery';
 import { LiveStylist } from './components/LiveStylist';
 import { OccasionPlanner } from './components/OccasionPlanner';
 import { Login } from './components/Login';
-import { ToastProvider } from './components/Toast';
+import { ToastProvider, useToast } from './components/Toast';
+import { VaultModal } from './components/VaultModal';
+import { PrivacyModal } from './components/PrivacyModal';
 import { useWardrobe } from './hooks/useWardrobe';
+import { useVault } from './hooks/useVault';
 import { useAiUsage } from './hooks/useAiUsage';
+import { clearImageCache } from './services/imageCache';
 import {
   LayoutGrid,
   Camera,
@@ -18,6 +22,8 @@ import {
   LogOut,
   Calendar,
   Sparkles,
+  ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import * as FirebaseService from './services/firebase';
 import { RepositoryUser } from './services/repository';
@@ -52,10 +58,13 @@ const DEFAULT_BRANDS = [
 ];
 
 function StyleSnapApp() {
+  const { showToast } = useToast();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [user, setUser] = useState<RepositoryUser | null>(null);
   const [view, setView] = useState<AppView>(AppView.WARDROBE);
   const [isStylistOpen, setIsStylistOpen] = useState(false);
+  const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
+  const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [brands, setBrands] = useState<string[]>(() => {
     try {
       const savedCustomBrands = localStorage.getItem('custom_brands');
@@ -70,6 +79,7 @@ function StyleSnapApp() {
   });
   const [isCloudEnabled] = useState(() => FirebaseService.isCloudStorageEnabled());
 
+  const vault = useVault(user, isCloudEnabled);
   const { usage: aiUsage, setUsage: setAiUsage } = useAiUsage(Boolean(user) && isCloudEnabled);
   const {
     wardrobe,
@@ -77,6 +87,7 @@ function StyleSnapApp() {
     isLoadingData,
     permissionError,
     addItem,
+    migrateLegacyPhotos,
     updateItem,
     deleteItem,
     createCollection,
@@ -84,7 +95,7 @@ function StyleSnapApp() {
     deleteCollection,
     toggleItemCollection,
     acceptOutfit,
-  } = useWardrobe(user, isCloudEnabled);
+  } = useWardrobe(user, isCloudEnabled, vault.vaultKey);
 
   const handleAddBrand = (newBrand: string) => {
     const trimmed = newBrand.trim();
@@ -131,6 +142,8 @@ function StyleSnapApp() {
 
   const handleLogout = async () => {
     try {
+      clearImageCache();
+      vault.lockVault();
       if (isCloudEnabled) await FirebaseService.logoutUser();
       else {
         setIsLoggedIn(false);
@@ -140,6 +153,31 @@ function StyleSnapApp() {
       console.error('Logout failed', error);
     }
   };
+
+  const handleDeleteAllData = async () => {
+    if (!user) return;
+    try {
+      clearImageCache();
+      if (isCloudEnabled) {
+        await FirebaseService.deleteAllUserDataFromCloud(user.uid);
+      } else {
+        localStorage.removeItem(`wardrobe_${user.email}`);
+        localStorage.removeItem(`collections_${user.email}`);
+      }
+      showToast('All your data has been deleted.', 'info');
+      await handleLogout();
+    } catch (err) {
+      console.error('Failed to delete account data', err);
+      showToast('Could not delete all data. Please try again.', 'error');
+    }
+  };
+
+  const shouldPromptVault =
+    isCloudEnabled &&
+    (vault.status === 'NEEDS_SETUP' ||
+      vault.status === 'LOCKED' ||
+      Boolean(vault.pendingRecoveryCode) ||
+      vault.awaitingPassphraseReset);
 
   if (!isLoggedIn) {
     return <Login onLogin={handleLogin} />;
@@ -167,13 +205,43 @@ function StyleSnapApp() {
           </div>
         </div>
 
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-1.5 text-red-400 hover:text-red-300 transition-colors bg-red-900/10 hover:bg-red-900/30 px-2 py-1 rounded"
-        >
-          <LogOut className="w-3 h-3" />
-          <span>Logout</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsPrivacyModalOpen(true)}
+            className={`flex items-center gap-1 px-2 py-1 rounded border transition-colors ${
+              vault.status === 'UNLOCKED'
+                ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-400 hover:bg-emerald-900/40'
+                : vault.status === 'LOCKED' || vault.status === 'NEEDS_SETUP'
+                  ? 'bg-amber-950/50 border-amber-500/30 text-amber-300 hover:bg-amber-900/40'
+                  : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
+            }`}
+            title="Photo Privacy & Encryption"
+          >
+            {vault.status === 'UNLOCKED' ? (
+              <ShieldCheck className="w-3 h-3" />
+            ) : (
+              <Lock className="w-3 h-3" />
+            )}
+            <span className="hidden sm:inline">
+              {vault.status === 'UNLOCKED'
+                ? 'E2EE'
+                : vault.status === 'LOCKED'
+                  ? 'Locked'
+                  : vault.status === 'NEEDS_SETUP'
+                    ? 'Setup Vault'
+                    : 'Privacy'}
+            </span>
+          </button>
+
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-1.5 text-red-400 hover:text-red-300 transition-colors bg-red-900/10 hover:bg-red-900/30 px-2 py-1 rounded"
+          >
+            <LogOut className="w-3 h-3" />
+            <span>Logout</span>
+          </button>
+        </div>
       </div>
 
       {permissionError && (
@@ -190,6 +258,8 @@ function StyleSnapApp() {
             items={wardrobe}
             collections={collections}
             brands={brands}
+            vaultKey={vault.vaultKey}
+            onRequestUnlock={() => setIsVaultModalOpen(true)}
             onAddBrand={handleAddBrand}
             onDeleteItem={deleteItem}
             onUpdateItem={updateItem}
@@ -210,7 +280,12 @@ function StyleSnapApp() {
           />
         )}
         {view === AppView.PLANNER && (
-          <OccasionPlanner wardrobeItems={wardrobe} onAcceptOutfit={acceptOutfit} />
+          <OccasionPlanner
+            wardrobeItems={wardrobe}
+            vaultKey={vault.vaultKey}
+            onRequestUnlock={() => setIsVaultModalOpen(true)}
+            onAcceptOutfit={acceptOutfit}
+          />
         )}
 
         {/* AI Stylist Overlay */}
@@ -276,6 +351,38 @@ function StyleSnapApp() {
           </div>
         </nav>
       </div>
+
+      {/* Zero-Knowledge Photo Encryption Vault Modal */}
+      <VaultModal
+        isOpen={isVaultModalOpen || shouldPromptVault}
+        status={vault.status}
+        pendingRecoveryCode={vault.pendingRecoveryCode}
+        awaitingPassphraseReset={vault.awaitingPassphraseReset}
+        onAcknowledgeRecovery={vault.acknowledgeRecoveryCode}
+        onSkipPassphraseReset={vault.skipPassphraseReset}
+        canDismiss={
+          vault.status === 'UNLOCKED' &&
+          !vault.pendingRecoveryCode &&
+          !vault.awaitingPassphraseReset
+        }
+        onClose={() => setIsVaultModalOpen(false)}
+        onSetup={vault.setupVault}
+        onUnlock={vault.unlockWithPassphrase}
+        onUnlockWithRecovery={vault.unlockWithRecovery}
+        onUpdatePassphrase={vault.updatePassphrase}
+      />
+
+      {/* Privacy & Encryption Transparency Modal */}
+      <PrivacyModal
+        isOpen={isPrivacyModalOpen}
+        onClose={() => setIsPrivacyModalOpen(false)}
+        vaultStatus={vault.status}
+        items={wardrobe}
+        onOpenVault={() => setIsVaultModalOpen(true)}
+        onLockVault={vault.lockVault}
+        onEncryptExisting={migrateLegacyPhotos}
+        onDeleteAllData={handleDeleteAllData}
+      />
     </div>
   );
 }

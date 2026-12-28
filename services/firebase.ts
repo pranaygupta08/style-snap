@@ -10,6 +10,7 @@ import {
   Auth,
   onAuthStateChanged,
   signOut,
+  deleteUser,
   User,
 } from 'firebase/auth';
 import {
@@ -17,6 +18,8 @@ import {
   collection,
   addDoc,
   getDocs,
+  getDoc,
+  setDoc,
   deleteDoc,
   updateDoc,
   doc,
@@ -27,12 +30,13 @@ import {
 import {
   getStorage,
   ref,
-  uploadString,
-  getDownloadURL,
+  uploadBytes,
+  getBytes,
   deleteObject,
   FirebaseStorage,
 } from 'firebase/storage';
 import { ClothingItem, Collection as WardrobeCollection } from '../types';
+import { VaultMetadata } from './crypto';
 
 // Public Firebase client configuration for `online-wardrobe-pg`.
 // Can be overridden via VITE_FIREBASE_* env vars if needed.
@@ -123,29 +127,61 @@ export const getCurrentIdToken = async (): Promise<string | null> => {
   return auth.currentUser.getIdToken();
 };
 
-// --- STORAGE ---
-export const uploadImageToCloud = async (userId: string, imageBase64: string): Promise<string> => {
-  if (!storage) throw new Error('Cloud storage not configured');
-
-  const isPng = imageBase64.startsWith('data:image/png');
-  const ext = isPng ? 'png' : 'jpg';
-  const contentType = isPng ? 'image/png' : 'image/jpeg';
-
-  const filename = `${userId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
-  const storageRef = ref(storage, filename);
-
-  const cleanBase64 = imageBase64.split(',')[1] || imageBase64;
-  await uploadString(storageRef, cleanBase64, 'base64', { contentType });
-  return getDownloadURL(storageRef);
+// --- VAULT METADATA (E2EE) ---
+export const getVaultMetadataFromCloud = async (userId: string): Promise<VaultMetadata | null> => {
+  if (!db) return null;
+  const userRef = doc(db, 'users', userId);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  return (data.vault as VaultMetadata | undefined) ?? null;
 };
 
-export const deleteImageFromCloud = async (imageUrl: string) => {
-  if (!storage) return;
+export const saveVaultMetadataToCloud = async (
+  userId: string,
+  vault: VaultMetadata,
+): Promise<void> => {
+  if (!db) throw new Error('Cloud DB not configured');
+  const userRef = doc(db, 'users', userId);
+  await setDoc(userRef, { vault, updatedAt: Date.now() }, { merge: true });
+};
+
+// --- STORAGE (Authenticated — zero public ?token= URLs) ---
+export const uploadEncryptedBlobToCloud = async (
+  userId: string,
+  cipherBytes: Uint8Array,
+): Promise<string> => {
+  if (!storage) throw new Error('Cloud storage not configured');
+
+  const path = `${userId}/enc/${Date.now()}_${Math.random().toString(36).substring(2, 10)}.bin`;
+  const storageRef = ref(storage, path);
+
+  const copy = new Uint8Array(cipherBytes.byteLength);
+  copy.set(cipherBytes);
+
+  await uploadBytes(storageRef, copy, {
+    contentType: 'application/octet-stream',
+    cacheControl: 'private, max-age=31536000, immutable',
+  });
+
+  // Intentionally return the Storage path ONLY (never a public download URL).
+  return path;
+};
+
+export const downloadBlobFromCloud = async (storagePath: string): Promise<Uint8Array> => {
+  if (!storage) throw new Error('Cloud storage not configured');
+  const storageRef = ref(storage, storagePath);
+  const buffer = await getBytes(storageRef);
+  return new Uint8Array(buffer);
+};
+
+export const deleteStorageObjectFromCloud = async (pathOrUrl: string) => {
+  if (!storage || !pathOrUrl) return;
   try {
-    const storageRef = ref(storage, imageUrl);
+    const storageRef = ref(storage, pathOrUrl);
     await deleteObject(storageRef);
   } catch (error) {
-    console.warn('Image deletion non-fatal error:', error);
+    console.warn('Storage deletion non-fatal error:', error);
   }
 };
 
@@ -234,4 +270,36 @@ export const updateCollectionInCloud = async (
 export const deleteCollectionFromCloud = async (colId: string) => {
   if (!db) throw new Error('No DB');
   await deleteDoc(doc(db, 'collections', colId));
+};
+
+// --- FULL ACCOUNT & DATA DELETION ---
+export const deleteAllUserDataFromCloud = async (userId: string): Promise<void> => {
+  if (!db) return;
+
+  const items = await getItemsFromCloud(userId);
+  const cols = await getCollectionsFromCloud(userId);
+
+  const storageTasks = items.flatMap((item) => {
+    const paths: Promise<void>[] = [];
+    if (item.storagePath) paths.push(deleteStorageObjectFromCloud(item.storagePath));
+    if (item.imageUrl && item.imageUrl.startsWith('http')) {
+      paths.push(deleteStorageObjectFromCloud(item.imageUrl));
+    }
+    return paths;
+  });
+
+  await Promise.allSettled([
+    ...storageTasks,
+    ...items.map((item) => deleteItemFromCloud(item.id)),
+    ...cols.map((col) => deleteCollectionFromCloud(col.id)),
+    deleteDoc(doc(db, 'users', userId)),
+  ]);
+
+  if (auth?.currentUser && auth.currentUser.uid === userId) {
+    try {
+      await deleteUser(auth.currentUser);
+    } catch {
+      // Requires recent login; caller can inform the user to re-authenticate if needed.
+    }
+  }
 };

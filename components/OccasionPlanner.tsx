@@ -1,11 +1,14 @@
 import React, { useState } from 'react';
 import { ClothingItem } from '../types';
+import { SecureImage } from './SecureImage';
 import { planOutfit, AiApiError } from '../services/aiClient';
 import { normalizeWearScore } from '../services/wearScore';
 import { Calendar, Sparkles, Loader2, Shirt, CheckCircle, ArrowRight, Activity } from 'lucide-react';
 
 interface OccasionPlannerProps {
   wardrobeItems: ClothingItem[];
+  vaultKey?: CryptoKey | null;
+  onRequestUnlock?: () => void;
   onAcceptOutfit: (itemIds: string[]) => void;
 }
 
@@ -13,7 +16,12 @@ const OCCASIONS = [
   "Casual Hangout", "Date Night", "Work / Office", "Wedding Guest", "Gym / Workout", "Party / Club", "Formal Event", "Beach / Vacation", "Job Interview"
 ];
 
-export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems, onAcceptOutfit }) => {
+export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({
+  wardrobeItems,
+  vaultKey = null,
+  onRequestUnlock,
+  onAcceptOutfit,
+}) => {
   // Input State
   const [occasion, setOccasion] = useState(OCCASIONS[0]);
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -169,7 +177,13 @@ export const OccasionPlanner: React.FC<OccasionPlannerProps> = ({ wardrobeItems,
                  {recommendedItems.map(item => (
                    <div key={item.id} className="bg-gray-800 rounded-xl overflow-hidden border border-gray-700">
                       <div className="aspect-square bg-black relative">
-                         <img src={item.imageUrl} alt={item.description} className="w-full h-full object-cover" />
+                         <SecureImage
+                           item={item}
+                           vaultKey={vaultKey}
+                           alt={item.description}
+                           onRequestUnlock={onRequestUnlock}
+                           className="w-full h-full object-cover"
+                         />
                          <div className="absolute top-2 right-2 bg-black/60 backdrop-blur px-2 py-1 rounded text-[10px] text-white">
                            {item.category}
                          </div>

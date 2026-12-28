@@ -4,7 +4,11 @@ import { createWardrobeRepository, RepositoryUser } from '../services/repository
 import { calculateNextWearScore } from '../services/wearScore';
 import { useToast } from '../components/Toast';
 
-export function useWardrobe(user: RepositoryUser | null, isCloudEnabled: boolean) {
+export function useWardrobe(
+  user: RepositoryUser | null,
+  isCloudEnabled: boolean,
+  vaultKey: CryptoKey | null,
+) {
   const { showToast } = useToast();
   const repo = useMemo(() => createWardrobeRepository(isCloudEnabled), [isCloudEnabled]);
 
@@ -55,22 +59,21 @@ export function useWardrobe(user: RepositoryUser | null, isCloudEnabled: boolean
     };
   }, [user, repo, showToast]);
 
-  /**
-   * Adds an item optimistically, persists it, and links it to targetCollectionId
-   * using the REAL persisted ID (fixing the v1 temp-ID collection bug).
-   * Rolls back UI state if saving fails.
-   */
   const addItem = useCallback(
     async (item: ClothingItem, targetCollectionId?: string): Promise<boolean> => {
       if (!user) return false;
+
+      if (isCloudEnabled && !vaultKey) {
+        showToast('Unlock your Encryption Vault before uploading photos.', 'error');
+        return false;
+      }
 
       const tempId = item.id;
       setWardrobe((prev) => [item, ...prev]);
       setPermissionError(null);
 
       try {
-        const savedItem = await repo.addItem(user, item);
-        // Replace optimistic item with persisted item (real Firestore doc ID + Storage URL).
+        const savedItem = await repo.addItem(user, item, vaultKey);
         setWardrobe((prev) => prev.map((i) => (i.id === tempId ? savedItem : i)));
 
         if (targetCollectionId) {
@@ -95,12 +98,14 @@ export function useWardrobe(user: RepositoryUser | null, isCloudEnabled: boolean
           }
         }
 
-        showToast('Item saved to your wardrobe.', 'success');
+        showToast(
+          savedItem.encrypted ? 'Item encrypted & saved to your closet.' : 'Item saved to your wardrobe.',
+          'success',
+        );
         return true;
       } catch (e: unknown) {
         const err = e as { code?: string; message?: string };
         console.error('Save item failed', e);
-        // Roll back optimistic addition so UI never diverges from storage.
         setWardrobe((prev) => prev.filter((i) => i.id !== tempId));
 
         if (err.code === 'storage/unauthorized' || err.code === 'permission-denied') {
@@ -112,7 +117,46 @@ export function useWardrobe(user: RepositoryUser | null, isCloudEnabled: boolean
         return false;
       }
     },
-    [user, repo, collections, showToast],
+    [user, isCloudEnabled, vaultKey, repo, collections, showToast],
+  );
+
+  const migrateLegacyPhotos = useCallback(
+    async (onProgress?: (done: number, total: number) => void) => {
+      if (!user || !vaultKey) {
+        showToast('Unlock your Encryption Vault first.', 'error');
+        return;
+      }
+
+      const legacyItems = wardrobe.filter((i) => !(i.encrypted && i.storagePath));
+      if (legacyItems.length === 0) return;
+
+      let done = 0;
+      let failed = 0;
+      const updatedMap = new Map<string, ClothingItem>();
+
+      for (const item of legacyItems) {
+        try {
+          const migrated = await repo.migrateLegacyItem(user, item, vaultKey);
+          updatedMap.set(item.id, migrated);
+        } catch (err) {
+          console.error(`Failed to encrypt item ${item.id}`, err);
+          failed++;
+        }
+        done++;
+        onProgress?.(done, legacyItems.length);
+      }
+
+      if (updatedMap.size > 0) {
+        setWardrobe((prev) => prev.map((i) => updatedMap.get(i.id) ?? i));
+      }
+
+      if (failed === 0) {
+        showToast(`All ${updatedMap.size} photos are now end-to-end encrypted!`, 'success');
+      } else {
+        showToast(`Encrypted ${updatedMap.size} photos; ${failed} failed (check CORS or Storage rules).`, 'error');
+      }
+    },
+    [user, vaultKey, wardrobe, repo, showToast],
   );
 
   const updateItem = useCallback(
@@ -292,6 +336,7 @@ export function useWardrobe(user: RepositoryUser | null, isCloudEnabled: boolean
     isLoadingData,
     permissionError,
     addItem,
+    migrateLegacyPhotos,
     updateItem,
     deleteItem,
     createCollection,
