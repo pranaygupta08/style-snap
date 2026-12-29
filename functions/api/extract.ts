@@ -7,6 +7,7 @@ import {
   requireApiKey,
   withAuth,
 } from '../lib/http';
+import { buildExtractionPrompt } from '../lib/extractPrompt';
 import { getModels } from '../lib/models';
 import { consumeQuota, getQuotaConfig } from '../lib/quota';
 import { Env } from '../lib/types';
@@ -14,6 +15,9 @@ import { Env } from '../lib/types';
 interface ExtractBody {
   imageBase64: string;
   mimeType?: string;
+  category?: string;
+  color?: string;
+  description?: string;
 }
 
 export const onRequestPost = (context: { request: Request; env: Env }) =>
@@ -28,19 +32,27 @@ export const onRequestPost = (context: { request: Request; env: Env }) =>
     const models = getModels(env);
     const cleanData = body.imageBase64.split(',')[1] || body.imageBase64;
     const mimeType = body.mimeType || 'image/jpeg';
+    const prompt = buildExtractionPrompt({
+      category: body.category,
+      color: body.color,
+      description: body.description,
+    });
 
     const response = await ai.models.generateContent({
       model: models.image,
       contents: {
         parts: [
           { inlineData: { mimeType, data: cleanData } },
-          {
-            text: 'Edit this image to remove the background and the person wearing the item. Keep the clothing item looking 3D and volumetric, as if it is still being worn (ghost mannequin effect). Preserve natural folds, shadows, and lighting. Do not flatten the item. Place it on a solid white background.',
-          },
+          { text: prompt },
         ],
       },
     });
 
     const imageDataUrl = extractInlineImage(response);
+    if (!imageDataUrl) {
+      return errorResponse('Could not extract studio garment cutout.', 502, 'EMPTY_RESPONSE', {
+        usage,
+      });
+    }
     return jsonResponse({ imageDataUrl, usage });
   });

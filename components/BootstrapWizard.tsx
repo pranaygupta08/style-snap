@@ -108,6 +108,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
   const [scanResults, setScanResults] = useState<PhotoScanResult[]>([]);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isPolishingAll, setIsPolishingAll] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
 
   const selfieCameraRef = useRef<HTMLInputElement>(null);
@@ -317,17 +318,21 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
     setStep('REVIEW');
   };
 
-  // --- STEP 4: OPTIONAL STUDIO CUTOUT (1 AI IMAGE CREDIT) ---
-  const handleUpgradeCutout = async (itemId: string) => {
+  // --- STEP 4: STUDIO CUTOUT (1 AI IMAGE CREDIT) ---
+  const handleUpgradeCutout = async (itemId: string): Promise<boolean> => {
     const target = reviewItems.find((i) => i.id === itemId);
-    if (!target || target.isUpgrading) return;
+    if (!target || target.isUpgrading) return false;
 
     setReviewItems((prev) =>
       prev.map((i) => (i.id === itemId ? { ...i, isUpgrading: true } : i)),
     );
 
     try {
-      const { imageDataUrl, usage } = await extractClothingImage(target.croppedUrl, 'image/jpeg');
+      const { imageDataUrl, usage } = await extractClothingImage(target.croppedUrl, 'image/jpeg', {
+        category: target.category,
+        color: target.color,
+        description: target.description,
+      });
       onUsageUpdate?.(usage);
       if (imageDataUrl) {
         setReviewItems((prev) =>
@@ -337,13 +342,13 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
               : i,
           ),
         );
-        showToast('Studio cutout ready!', 'success');
-      } else {
-        setReviewItems((prev) =>
-          prev.map((i) => (i.id === itemId ? { ...i, isUpgrading: false } : i)),
-        );
-        showToast('Could not extract cutout; keeping smart crop.', 'info');
+        return true;
       }
+      setReviewItems((prev) =>
+        prev.map((i) => (i.id === itemId ? { ...i, isUpgrading: false } : i)),
+      );
+      showToast('Could not extract cutout; keeping crop preview.', 'info');
+      return false;
     } catch (err) {
       console.error('Cutout upgrade failed', err);
       setReviewItems((prev) =>
@@ -355,6 +360,23 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
       } else {
         showToast('Failed to generate studio cutout.', 'error');
       }
+      return false;
+    }
+  };
+
+  const unpolishedSelected = reviewItems.filter((i) => i.selected && !i.upgradedUrl);
+
+  const handlePolishAllSelected = async () => {
+    if (unpolishedSelected.length === 0 || isPolishingAll) return;
+    setIsPolishingAll(true);
+    let ok = 0;
+    for (const item of unpolishedSelected) {
+      const success = await handleUpgradeCutout(item.id);
+      if (success) ok++;
+    }
+    setIsPolishingAll(false);
+    if (ok > 0) {
+      showToast(`Created ${ok} studio cutout${ok === 1 ? '' : 's'}!`, 'success');
     }
   };
 
@@ -642,12 +664,30 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
                       </span>
                     ))}
                 </div>
-                {aiUsage && (
-                  <span className="text-[11px] text-gray-400">
-                    {aiUsage.dailyImagesRemaining}/{aiUsage.dailyImagesLimit} cutout credits left
-                    today
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {aiUsage && (
+                    <span className="text-[11px] text-gray-400">
+                      {aiUsage.dailyImagesRemaining}/{aiUsage.dailyImagesLimit} cutout credits left
+                      today
+                    </span>
+                  )}
+                  {unpolishedSelected.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={isPolishingAll || isSaving}
+                      onClick={handlePolishAllSelected}
+                      className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5 transition-all"
+                      title="Extract clean ghost-mannequin product shots on a pure white background"
+                    >
+                      {isPolishingAll ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      Studio Cutout All ({unpolishedSelected.length} cr)
+                    </button>
+                  )}
+                </div>
               </div>
 
               {scanResults.map((res) => {
@@ -721,9 +761,13 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
                                 <Check className="w-4 h-4" />
                               </button>
 
-                              {item.upgradedUrl && (
+                              {item.upgradedUrl ? (
                                 <span className="absolute bottom-2 left-2 bg-indigo-600/90 text-white text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1">
                                   <Sparkles className="w-2.5 h-2.5" /> Studio Cutout
+                                </span>
+                              ) : (
+                                <span className="absolute bottom-2 left-2 bg-black/65 text-gray-200 text-[10px] px-2 py-0.5 rounded-full font-medium">
+                                  Crop preview
                                 </span>
                               )}
                             </div>

@@ -11,6 +11,12 @@ export interface WardrobeRepository {
   loadItems(user: RepositoryUser): Promise<ClothingItem[]>;
   addItem(user: RepositoryUser, item: ClothingItem, vaultKey?: CryptoKey | null): Promise<ClothingItem>;
   updateItem(user: RepositoryUser, itemId: string, updates: Partial<ClothingItem>): Promise<void>;
+  replaceItemImage(
+    user: RepositoryUser,
+    item: ClothingItem,
+    newDataUrl: string,
+    vaultKey?: CryptoKey | null,
+  ): Promise<ClothingItem>;
   deleteItem(user: RepositoryUser, item: ClothingItem): Promise<void>;
   migrateLegacyItem(
     user: RepositoryUser,
@@ -143,6 +149,37 @@ export class FirestoreWardrobeRepository implements WardrobeRepository {
     await this.adapter.updateItem(itemId, updates);
   }
 
+  async replaceItemImage(
+    user: RepositoryUser,
+    item: ClothingItem,
+    newDataUrl: string,
+    vaultKey?: CryptoKey | null,
+  ): Promise<ClothingItem> {
+    if (!vaultKey) {
+      throw new Error('Unlock your Encryption Vault before updating photos.');
+    }
+
+    const { cipherBytes, mimeType } = await encryptDataUrl(vaultKey, newDataUrl);
+    const newStoragePath = await this.adapter.uploadEncryptedBlob(user.uid, cipherBytes);
+
+    const updates: Partial<ClothingItem> = {
+      imageUrl: '',
+      storagePath: newStoragePath,
+      imageMimeType: mimeType,
+      encrypted: true,
+    };
+
+    await this.adapter.updateItem(item.id, updates);
+
+    if (item.storagePath && item.storagePath !== newStoragePath) {
+      await this.adapter.deleteStorageObject(item.storagePath);
+    } else if (item.imageUrl && item.imageUrl.startsWith('http')) {
+      await this.adapter.deleteStorageObject(item.imageUrl);
+    }
+
+    return { ...item, ...updates };
+  }
+
   async deleteItem(_user: RepositoryUser, item: ClothingItem): Promise<void> {
     const tasks: Promise<unknown>[] = [this.adapter.deleteItem(item.id)];
     if (item.storagePath) {
@@ -240,6 +277,16 @@ export class LocalWardrobeRepository implements WardrobeRepository {
     const items = await this.loadItems(user);
     const updated = items.map((item) => (item.id === itemId ? { ...item, ...updates } : item));
     this.writeJson(this.itemsKey(user), updated);
+  }
+
+  async replaceItemImage(
+    user: RepositoryUser,
+    item: ClothingItem,
+    newDataUrl: string,
+  ): Promise<ClothingItem> {
+    const updatedItem: ClothingItem = { ...item, imageUrl: newDataUrl };
+    await this.updateItem(user, item.id, { imageUrl: newDataUrl });
+    return updatedItem;
   }
 
   async deleteItem(user: RepositoryUser, item: ClothingItem): Promise<void> {

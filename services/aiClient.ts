@@ -91,10 +91,15 @@ export async function analyzeClothing(
 export async function extractClothingImage(
   imageBase64: string,
   mimeType: string = 'image/jpeg',
+  options?: { category?: string; color?: string; description?: string },
 ): Promise<{ imageDataUrl: string | null; usage: AiUsageStatus }> {
   return apiRequest('/api/extract', {
     method: 'POST',
-    body: JSON.stringify({ imageBase64, mimeType }),
+    body: JSON.stringify({
+      imageBase64,
+      mimeType,
+      ...(options || {}),
+    }),
   });
 }
 

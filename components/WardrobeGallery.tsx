@@ -3,18 +3,24 @@ import { ClothingItem, Collection, ClothingCategory } from '../types';
 import { SecureImage } from './SecureImage';
 import { getWearScoreColor, normalizeWearScore } from '../services/wearScore';
 import { Grid, Trash2, X, Save, Plus, Tag, Folder, Edit2, Check, FolderPlus, Search, Sparkles, Filter, Loader2, RefreshCcw, Activity, ShoppingBag, AlertTriangle, Lock } from 'lucide-react';
-import { searchWardrobe } from '../services/aiClient';
+import { searchWardrobe, extractClothingImage, AiApiError, AiUsageStatus } from '../services/aiClient';
+import { bytesToDataUrl, decryptBytes } from '../services/crypto';
+import * as FirebaseService from '../services/firebase';
+import { useToast } from './Toast';
 
 interface WardrobeGalleryProps {
   items: ClothingItem[];
   collections?: Collection[];
   brands: string[];
   vaultKey?: CryptoKey | null;
+  aiUsage?: AiUsageStatus | null;
+  onUsageUpdate?: (usage: AiUsageStatus) => void;
   onRequestUnlock?: () => void;
   onOpenBootstrap?: () => void;
   onAddBrand: (brand: string) => void;
   onDeleteItem?: (id: string) => void;
   onUpdateItem?: (id: string, updates: Partial<ClothingItem>) => void;
+  onReplaceItemImage?: (id: string, newDataUrl: string) => Promise<ClothingItem | null>;
   onCreateCollection?: (name: string) => void;
   onRenameCollection?: (id: string, name: string) => void;
   onDeleteCollection?: (id: string) => void;
@@ -26,17 +32,22 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
   collections = [],
   brands,
   vaultKey = null,
+  aiUsage,
+  onUsageUpdate,
   onRequestUnlock,
   onOpenBootstrap,
   onAddBrand,
   onDeleteItem, 
   onUpdateItem,
+  onReplaceItemImage,
   onCreateCollection,
   onRenameCollection,
   onDeleteCollection,
   onToggleItemCollection
 }) => {
+  const { showToast } = useToast();
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
+  const [isExtractingCutout, setIsExtractingCutout] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('ALL'); // 'ALL' or collectionId
   
   // --- SEARCH & FILTER STATE ---
@@ -186,6 +197,67 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
 
   const handleRemoveTag = (tag: string) => {
     setEditTags(editTags.filter(t => t !== tag));
+  };
+
+  const handleMakeStudioCutout = async () => {
+    if (!selectedItem || !onReplaceItemImage || isExtractingCutout) return;
+    setIsExtractingCutout(true);
+    try {
+      let sourceDataUrl = '';
+      let sourceMime = selectedItem.imageMimeType || 'image/jpeg';
+
+      if (selectedItem.encrypted && selectedItem.storagePath) {
+        if (!vaultKey) {
+          onRequestUnlock?.();
+          showToast('Unlock your Encryption Vault first.', 'error');
+          return;
+        }
+        const cipherBytes = await FirebaseService.downloadBlobFromCloud(selectedItem.storagePath);
+        const plainBytes = await decryptBytes(vaultKey, cipherBytes);
+        sourceDataUrl = bytesToDataUrl(plainBytes, sourceMime);
+      } else if (selectedItem.imageUrl.startsWith('data:')) {
+        sourceDataUrl = selectedItem.imageUrl;
+      } else if (selectedItem.imageUrl) {
+        const res = await fetch(selectedItem.imageUrl);
+        if (!res.ok) throw new Error('Could not load item image.');
+        const blob = await res.blob();
+        sourceMime = blob.type || sourceMime;
+        const buf = await blob.arrayBuffer();
+        sourceDataUrl = bytesToDataUrl(new Uint8Array(buf), sourceMime);
+      }
+
+      if (!sourceDataUrl) {
+        showToast('No image found for this item.', 'error');
+        return;
+      }
+
+      const { imageDataUrl, usage } = await extractClothingImage(sourceDataUrl, sourceMime, {
+        category: selectedItem.category,
+        color: selectedItem.color,
+        description: editDescription || selectedItem.description,
+      });
+      onUsageUpdate?.(usage);
+
+      if (!imageDataUrl) {
+        showToast('Could not generate studio cutout. Please try again.', 'error');
+        return;
+      }
+
+      const updated = await onReplaceItemImage(selectedItem.id, imageDataUrl);
+      if (updated) {
+        setSelectedItem(updated);
+      }
+    } catch (err) {
+      console.error('Studio cutout failed', err);
+      if (err instanceof AiApiError) {
+        if (err.usage) onUsageUpdate?.(err.usage);
+        showToast(err.message, 'error');
+      } else {
+        showToast('Failed to extract studio cutout.', 'error');
+      }
+    } finally {
+      setIsExtractingCutout(false);
+    }
   };
 
   // Brand Suggestion Filter
@@ -500,14 +572,14 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
                     onClick={() => openItemEditor(item)}
                     className="group bg-gray-800 rounded-lg overflow-hidden border border-gray-700 hover:border-pink-500/50 transition-all relative cursor-pointer active:scale-95 shadow-md"
                   >
-                    <div className="aspect-square relative overflow-hidden bg-black">
+                    <div className="aspect-square relative overflow-hidden bg-white">
                       <SecureImage
                         item={item}
                         vaultKey={vaultKey}
                         alt={item.description}
                         loading="lazy"
                         onRequestUnlock={onRequestUnlock}
-                        className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500"
+                        className="w-full h-full object-contain p-1.5 transition-transform group-hover:scale-105 duration-500"
                       />
                       {item.encrypted && (
                         <div
@@ -615,14 +687,36 @@ export const WardrobeGallery: React.FC<WardrobeGalleryProps> = ({
           <div className="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col md:flex-row shadow-2xl">
             
             {/* Left: Image */}
-            <div className="w-full md:w-1/2 h-64 md:h-auto bg-black relative flex items-center justify-center p-4">
+            <div className="w-full md:w-1/2 h-64 md:h-auto bg-white relative flex flex-col items-center justify-center p-4">
               <SecureImage
                 item={selectedItem}
                 vaultKey={vaultKey}
                 alt="Selected"
                 onRequestUnlock={onRequestUnlock}
-                className="max-w-full max-h-full object-contain"
+                className="max-w-full max-h-full object-contain flex-1 min-h-0"
               />
+              {onReplaceItemImage && (
+                <button
+                  type="button"
+                  disabled={isExtractingCutout}
+                  onClick={handleMakeStudioCutout}
+                  className="mt-3 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 shadow-md transition-all shrink-0"
+                  title="Isolate garment on a pure white studio background (uses 1 daily AI image credit)"
+                >
+                  {isExtractingCutout ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Extracting cutout...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Make Studio Cutout (1 cr)
+                      {aiUsage ? ` · ${aiUsage.dailyImagesRemaining} left` : ''}
+                    </>
+                  )}
+                </button>
+              )}
               <button 
                 onClick={() => setSelectedItem(null)}
                 className="absolute top-4 right-4 md:hidden p-2 bg-black/50 text-white rounded-full backdrop-blur-sm"

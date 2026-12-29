@@ -92,6 +92,7 @@ function StyleSnapApp() {
     addItem,
     migrateLegacyPhotos,
     updateItem,
+    replaceItemImage,
     deleteItem,
     createCollection,
     renameCollection,
@@ -263,11 +264,14 @@ function StyleSnapApp() {
             collections={collections}
             brands={brands}
             vaultKey={vault.vaultKey}
+            aiUsage={aiUsage}
+            onUsageUpdate={setAiUsage}
             onRequestUnlock={() => setIsVaultModalOpen(true)}
             onOpenBootstrap={() => setIsBootstrapOpen(true)}
             onAddBrand={handleAddBrand}
             onDeleteItem={deleteItem}
             onUpdateItem={updateItem}
+            onReplaceItemImage={replaceItemImage}
             onCreateCollection={createCollection}
             onRenameCollection={renameCollection}
             onDeleteCollection={deleteCollection}

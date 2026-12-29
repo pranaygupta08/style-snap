@@ -181,4 +181,38 @@ describe('FirestoreWardrobeRepository (E2EE)', () => {
     const decrypted = await decryptToDataUrl(key, cipher, migrated.imageMimeType!);
     expect(decrypted).toBe(bytesToDataUrl(new Uint8Array([255, 216, 255, 224, 1, 2, 3, 4, 5]), 'image/jpeg'));
   });
+
+  it('replaces an encrypted item image with a new encrypted blob and removes the old one', async () => {
+    const { adapter, blobs, deletedObjects } = createMockCloudAdapter();
+    const repo = new FirestoreWardrobeRepository(adapter);
+    const key = await generateVaultKey();
+
+    const original = await repo.addItem(
+      user,
+      {
+        id: 'temp-4',
+        imageUrl: bytesToDataUrl(new Uint8Array([1, 2, 3, 4]), 'image/jpeg'),
+        category: ClothingCategory.TOP,
+        color: 'Yellow',
+        description: 'Yellow polo shirt',
+        tags: [],
+        dateAdded: Date.now(),
+        wearScore: 100,
+      },
+      key,
+    );
+
+    const newCutout = bytesToDataUrl(new Uint8Array([9, 8, 7, 6, 5]), 'image/png');
+    const replaced = await repo.replaceItemImage(user, original, newCutout, key);
+
+    expect(replaced.encrypted).toBe(true);
+    expect(replaced.imageUrl).toBe('');
+    expect(replaced.imageMimeType).toBe('image/png');
+    expect(replaced.storagePath).not.toBe(original.storagePath);
+    expect(deletedObjects).toContain(original.storagePath);
+
+    const cipher = blobs.get(replaced.storagePath!)!;
+    const decrypted = await decryptToDataUrl(key, cipher, replaced.imageMimeType!);
+    expect(decrypted).toBe(newCutout);
+  });
 });

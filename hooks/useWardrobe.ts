@@ -3,6 +3,7 @@ import { ClothingItem, Collection } from '../types';
 import { createWardrobeRepository, RepositoryUser } from '../services/repository';
 import { calculateNextWearScore } from '../services/wearScore';
 import { useToast } from '../components/Toast';
+import { revokeCachedObjectUrl } from '../services/imageCache';
 
 export function useWardrobe(
   user: RepositoryUser | null,
@@ -178,6 +179,35 @@ export function useWardrobe(
     [user, repo, wardrobe, showToast],
   );
 
+  const replaceItemImage = useCallback(
+    async (itemId: string, newDataUrl: string): Promise<ClothingItem | null> => {
+      if (!user) return null;
+      const target = wardrobe.find((i) => i.id === itemId);
+      if (!target) return null;
+
+      if (isCloudEnabled && !vaultKey) {
+        showToast('Unlock your Encryption Vault before updating photos.', 'error');
+        return null;
+      }
+
+      try {
+        const updated = await repo.replaceItemImage(user, target, newDataUrl, vaultKey);
+        if (target.storagePath && target.storagePath !== updated.storagePath) {
+          revokeCachedObjectUrl(target.storagePath);
+        }
+        setWardrobe((prev) => prev.map((item) => (item.id === itemId ? updated : item)));
+        showToast('Studio cutout encrypted & saved!', 'success');
+        return updated;
+      } catch (e: unknown) {
+        const err = e as { message?: string };
+        console.error('Failed to replace item image', e);
+        showToast(err.message || 'Could not save studio cutout.', 'error');
+        return null;
+      }
+    },
+    [user, isCloudEnabled, vaultKey, repo, wardrobe, showToast],
+  );
+
   const deleteItem = useCallback(
     async (itemId: string) => {
       if (!user) return;
@@ -338,6 +368,7 @@ export function useWardrobe(
     addItem,
     migrateLegacyPhotos,
     updateItem,
+    replaceItemImage,
     deleteItem,
     createCollection,
     renameCollection,
