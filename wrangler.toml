@@ -9,6 +9,7 @@ DAILY_IMAGE_LIMIT = "10"
 MONTHLY_GLOBAL_IMAGE_LIMIT = "220"
 DAILY_TEXT_LIMIT = "60"
 REQUIRE_VERIFIED_EMAIL = "true"
+REQUIRE_GOOGLE_AUTH = "true"
 
 # Create a KV namespace in Cloudflare Dashboard or via:
 #   npx wrangler kv namespace create QUOTA_KV

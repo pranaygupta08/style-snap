@@ -16,6 +16,7 @@ export interface Env {
   MONTHLY_GLOBAL_IMAGE_LIMIT?: string;
   DAILY_TEXT_LIMIT?: string;
   REQUIRE_VERIFIED_EMAIL?: string;
+  REQUIRE_GOOGLE_AUTH?: string;
   GEMINI_TEXT_MODEL?: string;
   GEMINI_IMAGE_MODEL?: string;
   GEMINI_LIVE_MODEL?: string;

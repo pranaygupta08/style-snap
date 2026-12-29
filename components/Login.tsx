@@ -1,93 +1,35 @@
 import React, { useState } from 'react';
-import { Sparkles, Lock, Mail, Loader2, AlertCircle, LogIn, UserPlus, CheckCircle } from 'lucide-react';
+import { Sparkles, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
 import * as FirebaseService from '../services/firebase';
 
 interface LoginProps {
   onLogin: (uid: string, email: string) => void;
 }
 
-type AuthMode = 'SIGN_IN' | 'SIGN_UP' | 'RESET';
-
 export const Login: React.FC<LoginProps> = ({ onLogin }) => {
-  const [mode, setMode] = useState<AuthMode>('SIGN_IN');
-  const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [showConsoleHint, setShowConsoleHint] = useState(false);
 
   const cloudEnabled = FirebaseService.isCloudStorageEnabled();
 
-  const switchMode = (next: AuthMode) => {
-    setMode(next);
-    setError(null);
-    setNotice(null);
-    setShowConsoleHint(false);
-  };
-
   const mapAuthError = (err: { code?: string }): string => {
     switch (err.code) {
-      case 'auth/invalid-credential':
-      case 'auth/user-not-found':
-      case 'auth/wrong-password':
-        return 'Invalid email or password.';
-      case 'auth/email-already-in-use':
-        return 'An account with this email already exists.';
-      case 'auth/weak-password':
-        return 'Password should be at least 6 characters.';
-      case 'auth/invalid-email':
-        return 'Please enter a valid email address.';
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return 'Sign-in popup was closed before finishing.';
+      case 'auth/popup-blocked':
+        return 'Your browser blocked the Google sign-in popup. Please allow popups and try again.';
       case 'auth/too-many-requests':
         return 'Too many attempts. Please wait a moment and try again.';
-      case 'auth/popup-closed-by-user':
-        return 'Sign-in popup was closed before finishing.';
       case 'auth/operation-not-allowed':
         setShowConsoleHint(true);
-        return 'This sign-in method is not enabled in Firebase Console.';
+        return 'Google Sign-In is not enabled in Firebase Console.';
+      case 'auth/unauthorized-domain':
+        setShowConsoleHint(true);
+        return 'This domain is not authorized for Google Sign-In in Firebase Console.';
       default:
-        return 'Authentication failed. Please try again.';
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError(null);
-    setNotice(null);
-    setShowConsoleHint(false);
-
-    try {
-      if (!cloudEnabled) {
-        if (mode === 'RESET') {
-          setNotice('Password reset is only available in online mode.');
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        onLogin(email, email);
-        return;
-      }
-
-      if (mode === 'RESET') {
-        await FirebaseService.resetPasswordInCloud(email);
-        setNotice('Password reset email sent. Check your inbox (and spam folder).');
-        return;
-      }
-
-      if (mode === 'SIGN_UP') {
-        const userCredential = await FirebaseService.signUpToCloud(email, password);
-        onLogin(userCredential.user.uid, userCredential.user.email || email);
-        return;
-      }
-
-      const userCredential = await FirebaseService.signInToCloud(email, password);
-      onLogin(userCredential.user.uid, userCredential.user.email || email);
-    } catch (cloudErr: unknown) {
-      console.error('Auth error', cloudErr);
-      setError(mapAuthError(cloudErr as { code?: string }));
-    } finally {
-      setIsLoading(false);
+        return 'Google sign-in failed. Please try again.';
     }
   };
 
@@ -99,7 +41,6 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
 
     setIsGoogleLoading(true);
     setError(null);
-    setNotice(null);
     setShowConsoleHint(false);
 
     try {
@@ -112,20 +53,6 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
       setIsGoogleLoading(false);
     }
   };
-
-  const title =
-    mode === 'SIGN_UP'
-      ? 'Create Account'
-      : mode === 'RESET'
-        ? 'Reset Password'
-        : 'Welcome Back';
-
-  const subtitle =
-    mode === 'SIGN_UP'
-      ? 'Start curating your digital wardrobe'
-      : mode === 'RESET'
-        ? 'We will send you a password reset link'
-        : 'Please sign in to continue';
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-[#0a0a0a] text-white p-6 relative overflow-hidden">
@@ -147,165 +74,81 @@ export const Login: React.FC<LoginProps> = ({ onLogin }) => {
         </div>
 
         {/* Auth Card */}
-        <div className="backdrop-blur-xl bg-white/5 p-8 rounded-3xl border border-white/10 shadow-2xl relative overflow-hidden">
+        <div className="backdrop-blur-xl bg-white/5 p-8 rounded-3xl border border-white/10 shadow-2xl relative overflow-hidden space-y-6">
           <div className="absolute inset-0 bg-gradient-to-b from-white/5 to-transparent pointer-events-none" />
 
-          <div className="mb-6 relative z-10 text-center">
-            <h2 className="text-xl font-medium text-white">{title}</h2>
-            <p className="text-gray-500 text-sm mt-1">{subtitle}</p>
+          <div className="relative z-10 text-center space-y-1.5">
+            <h2 className="text-xl font-medium text-white">Welcome</h2>
+            <p className="text-gray-400 text-sm">Sign in with your Google account to continue.</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5 relative z-10">
-            {error && (
-              <div className="flex flex-col gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-200 text-sm animate-in slide-in-from-top-2">
-                <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <span>{error}</span>
-                </div>
-                {showConsoleHint && (
-                  <div className="ml-6 text-xs text-red-300 opacity-80 border-t border-red-500/20 pt-2 mt-1">
-                    Tip: Enable this provider in Firebase Console &rarr; Authentication &rarr;
-                    Sign-in method.
-                  </div>
-                )}
+          {error && (
+            <div className="relative z-10 flex flex-col gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-200 text-sm animate-in slide-in-from-top-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{error}</span>
               </div>
-            )}
-
-            {notice && (
-              <div className="flex items-center gap-2 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-200 text-sm animate-in slide-in-from-top-2">
-                <CheckCircle className="w-4 h-4 flex-shrink-0" />
-                <span>{notice}</span>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-gray-400 ml-1">Email</label>
-              <div className="relative group">
-                <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-pink-500 transition-colors">
-                  <Mail className="w-5 h-5" />
+              {showConsoleHint && (
+                <div className="ml-6 text-xs text-red-300 opacity-80 border-t border-red-500/20 pt-2 mt-1">
+                  Check Firebase Console &rarr; Authentication &rarr; Sign-in method / Authorized
+                  domains.
                 </div>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="fashionista@example.com"
-                  className="w-full bg-black/40 border border-gray-700 text-white rounded-xl py-3 pl-10 pr-4 focus:outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all placeholder:text-gray-600"
-                  required
-                />
-              </div>
-            </div>
-
-            {mode !== 'RESET' && (
-              <div className="space-y-1.5">
-                <div className="flex justify-between items-center ml-1">
-                  <label className="text-xs font-medium text-gray-400">Password</label>
-                  {mode === 'SIGN_IN' && (
-                    <button
-                      type="button"
-                      onClick={() => switchMode('RESET')}
-                      className="text-xs text-pink-400 hover:text-pink-300 transition-colors"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
-                </div>
-                <div className="relative group">
-                  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-pink-500 transition-colors">
-                    <Lock className="w-5 h-5" />
-                  </div>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-black/40 border border-gray-700 text-white rounded-xl py-3 pl-10 pr-4 focus:outline-none focus:border-pink-500 focus:ring-1 focus:ring-pink-500 transition-all placeholder:text-gray-600"
-                    required
-                    minLength={6}
-                  />
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={isLoading || isGoogleLoading}
-              className="w-full bg-pink-600 hover:bg-pink-700 disabled:opacity-60 text-white font-medium py-3.5 rounded-xl transition-all shadow-lg shadow-pink-900/30 flex items-center justify-center gap-2 mt-4"
-            >
-              {isLoading ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : mode === 'SIGN_UP' ? (
-                <>
-                  Create Account
-                  <UserPlus className="w-4 h-4" />
-                </>
-              ) : mode === 'RESET' ? (
-                'Send Reset Link'
-              ) : (
-                <>
-                  Sign In
-                  <LogIn className="w-4 h-4" />
-                </>
               )}
-            </button>
-          </form>
-
-          {mode !== 'RESET' && (
-            <>
-              <div className="mt-7 relative">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-700"></div>
-                </div>
-                <div className="relative flex justify-center text-xs">
-                  <span className="px-2 bg-[#161616] text-gray-500 rounded">Or continue with</span>
-                </div>
-              </div>
-
-              <div className="mt-5 flex justify-center relative z-10">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={isLoading || isGoogleLoading || !cloudEnabled}
-                  className="flex w-full items-center justify-center gap-2 py-2.5 bg-white/5 hover:bg-white/10 border border-gray-700 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isGoogleLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                      <path d="M12.545,10.239v3.821h5.445c-0.712,2.315-2.647,3.972-5.445,3.972c-3.332,0-6.033-2.701-6.033-6.032s2.701-6.032,6.033-6.032c1.498,0,2.866,0.549,3.921,1.453l2.814-2.814C17.503,2.988,15.139,2,12.545,2C7.021,2,2.543,6.477,2.543,12s4.478,10,10.002,10c8.396,0,10.249-7.85,9.426-11.748L12.545,10.239z" />
-                    </svg>
-                  )}
-                  <span className="text-sm font-medium">Continue with Google</span>
-                </button>
-              </div>
-            </>
+            </div>
           )}
 
-          <div className="mt-6 text-center text-sm text-gray-400 relative z-10">
-            {mode === 'SIGN_IN' ? (
-              <>
-                New here?{' '}
-                <button
-                  type="button"
-                  onClick={() => switchMode('SIGN_UP')}
-                  className="text-pink-400 hover:text-pink-300 font-medium transition-colors"
-                >
-                  Create an account
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => switchMode('SIGN_IN')}
-                className="text-pink-400 hover:text-pink-300 font-medium transition-colors"
-              >
-                Back to sign in
-              </button>
-            )}
+          {!cloudEnabled && (
+            <div className="relative z-10 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-200 text-xs text-center">
+              Google Sign-In requires online Firebase configuration.
+            </div>
+          )}
+
+          <div className="relative z-10">
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isGoogleLoading || !cloudEnabled}
+              className="flex w-full items-center justify-center gap-3 py-3.5 px-4 bg-white hover:bg-gray-100 text-gray-900 rounded-xl font-medium shadow-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.99]"
+            >
+              {isGoogleLoading ? (
+                <Loader2 className="w-5 h-5 animate-spin text-gray-700" />
+              ) : (
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                  />
+                </svg>
+              )}
+              <span className="text-sm font-semibold">
+                {isGoogleLoading ? 'Signing in...' : 'Sign in with Google'}
+              </span>
+            </button>
+          </div>
+
+          <div className="relative z-10 flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/30 border border-emerald-500/20 text-[11px] text-emerald-200/90 leading-relaxed">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+            <span>
+              Your wardrobe photos are encrypted end-to-end (<strong>AES-256-GCM</strong>) in your
+              browser before upload. Only you hold the key.
+            </span>
           </div>
         </div>
 
         <p className="text-center text-gray-600 text-xs mt-8">
-          By continuing, you agree to our Terms of Service &amp; Privacy Policy.
+          Google accounts only · By continuing, you agree to our Terms &amp; Privacy Policy.
         </p>
       </div>
     </div>

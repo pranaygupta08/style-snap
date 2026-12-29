@@ -1,10 +1,6 @@
 import * as firebaseApp from 'firebase/app';
 import {
   getAuth,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  sendPasswordResetEmail,
-  sendEmailVerification,
   signInWithPopup,
   GoogleAuthProvider,
   Auth,
@@ -93,27 +89,6 @@ export const subscribeToAuthChanges = (callback: (user: User | null) => void) =>
 export const logoutUser = async () => {
   if (!auth) return;
   await signOut(auth);
-};
-
-export const signInToCloud = async (email: string, pass: string) => {
-  if (!auth) throw new Error('Cloud not configured');
-  return signInWithEmailAndPassword(auth, email, pass);
-};
-
-export const signUpToCloud = async (email: string, pass: string) => {
-  if (!auth) throw new Error('Cloud not configured');
-  const credential = await createUserWithEmailAndPassword(auth, email, pass);
-  try {
-    await sendEmailVerification(credential.user);
-  } catch (err) {
-    console.warn('Could not send verification email:', err);
-  }
-  return credential;
-};
-
-export const resetPasswordInCloud = async (email: string) => {
-  if (!auth) throw new Error('Cloud not configured');
-  return sendPasswordResetEmail(auth, email);
 };
 
 export const signInWithGoogle = async () => {

@@ -54,6 +54,8 @@ export async function verifyFirebaseIdToken(
   const emailVerified = payload.email_verified === true;
   const requireVerified = (env.REQUIRE_VERIFIED_EMAIL ?? 'true') !== 'false';
 
+  assertAllowedProvider(payload, env);
+
   if (requireVerified && !emailVerified) {
     throw new AuthError(
       'Please verify your email address before using AI features.',
@@ -63,4 +65,26 @@ export async function verifyFirebaseIdToken(
   }
 
   return { uid, email, emailVerified };
+}
+
+export function assertAllowedProvider(
+  payload: Record<string, unknown>,
+  env: Pick<Env, 'REQUIRE_GOOGLE_AUTH'>,
+): void {
+  const requireGoogle = (env.REQUIRE_GOOGLE_AUTH ?? 'true') !== 'false';
+  if (!requireGoogle) return;
+
+  const firebaseClaim = payload.firebase;
+  const provider =
+    firebaseClaim && typeof firebaseClaim === 'object'
+      ? (firebaseClaim as { sign_in_provider?: unknown }).sign_in_provider
+      : undefined;
+
+  if (provider !== 'google.com') {
+    throw new AuthError(
+      'Please sign in with a Google account to use StyleSnapbyPG.',
+      403,
+      'GOOGLE_AUTH_REQUIRED',
+    );
+  }
 }
