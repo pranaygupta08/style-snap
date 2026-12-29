@@ -26,6 +26,7 @@ export interface AiUsageStatus {
   globalCapReached: boolean;
   dailyTextUsed: number;
   dailyTextLimit: number;
+  welcomeCutoutAvailable?: boolean;
 }
 
 export class AiApiError extends Error {
@@ -91,8 +92,13 @@ export async function analyzeClothing(
 export async function extractClothingImage(
   imageBase64: string,
   mimeType: string = 'image/jpeg',
-  options?: { category?: string; color?: string; description?: string },
-): Promise<{ imageDataUrl: string | null; usage: AiUsageStatus }> {
+  options?: {
+    category?: string;
+    color?: string;
+    description?: string;
+    useWelcomeBonus?: boolean;
+  },
+): Promise<{ imageDataUrl: string | null; usage: AiUsageStatus; usedWelcomeBonus?: boolean }> {
   return apiRequest('/api/extract', {
     method: 'POST',
     body: JSON.stringify({

@@ -60,6 +60,7 @@ interface ReviewItem {
   croppedUrl: string;
   upgradedUrl?: string;
   isUpgrading?: boolean;
+  isWelcomeBonus?: boolean;
   category: ClothingCategory;
   color: string;
   description: string;
@@ -103,6 +104,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
     done: 0,
     total: 0,
   });
+  const [isAutoPolishing, setIsAutoPolishing] = useState(false);
 
   // Step 4: Review tray
   const [scanResults, setScanResults] = useState<PhotoScanResult[]>([]);
@@ -311,6 +313,49 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
         }
       }
       setScanProgress({ done: idx + 1, total: photos.length });
+    }
+
+    // First-time bonus: auto-polish 1 item (prefer a Top) into a free Studio Cutout!
+    const shouldGrantWelcomeCutout =
+      Boolean(aiUsage?.welcomeCutoutAvailable) &&
+      !aiUsage?.globalCapReached &&
+      nextReviewItems.length > 0;
+
+    if (shouldGrantWelcomeCutout) {
+      const bonusTarget =
+        nextReviewItems.find((i) => i.selected && i.category === ClothingCategory.TOP) ||
+        nextReviewItems.find((i) => i.category === ClothingCategory.TOP) ||
+        nextReviewItems.find((i) => i.selected) ||
+        nextReviewItems[0];
+
+      if (bonusTarget) {
+        setIsAutoPolishing(true);
+        try {
+          const { imageDataUrl, usage, usedWelcomeBonus } = await extractClothingImage(
+            bonusTarget.croppedUrl,
+            'image/jpeg',
+            {
+              category: bonusTarget.category,
+              color: bonusTarget.color,
+              description: bonusTarget.description,
+              useWelcomeBonus: true,
+            },
+          );
+          onUsageUpdate?.(usage);
+          if (imageDataUrl) {
+            bonusTarget.upgradedUrl = imageDataUrl;
+            bonusTarget.isWelcomeBonus = Boolean(usedWelcomeBonus);
+            bonusTarget.selected = true;
+          }
+        } catch (err) {
+          console.warn('Auto welcome cutout skipped:', err);
+          if (err instanceof AiApiError && err.usage) {
+            onUsageUpdate?.(err.usage);
+          }
+        } finally {
+          setIsAutoPolishing(false);
+        }
+      }
     }
 
     setScanResults(nextResults);
@@ -622,13 +667,16 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
               </div>
               <div>
                 <h3 className="text-lg font-medium text-white">
-                  Scanning photo {Math.min(scanProgress.done + 1, scanProgress.total)} of{' '}
-                  {scanProgress.total}...
+                  {isAutoPolishing
+                    ? 'Creating your free Studio Cutout preview...'
+                    : `Scanning photo ${Math.min(scanProgress.done + 1, scanProgress.total)} of ${scanProgress.total}...`}
                 </h3>
                 <p className="text-xs text-gray-400 mt-1">
-                  {useSelfie && selfieUrl
-                    ? 'Matching your face, cropping your garments, and checking for duplicates.'
-                    : 'Detecting garments, cropping previews, and checking for duplicates.'}
+                  {isAutoPolishing
+                    ? 'Generating a clean pure-white ghost-mannequin cutout for your top item (on us!).'
+                    : useSelfie && selfieUrl
+                      ? 'Matching your face, cropping your garments, and checking for duplicates.'
+                      : 'Detecting garments, cropping previews, and checking for duplicates.'}
                 </p>
               </div>
               <div className="w-64 h-2 bg-gray-800 rounded-full overflow-hidden">
@@ -649,6 +697,55 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
           {/* STEP 4: VISUAL REVIEW TRAY */}
           {step === 'REVIEW' && (
             <div className="space-y-5">
+              {/* Highlighted Studio Cutout / Polish Callout */}
+              {reviewItems.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-gradient-to-r from-indigo-950/70 via-purple-950/60 to-pink-950/70 border border-pink-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-500 to-pink-500 flex items-center justify-center shrink-0 mt-0.5">
+                      <Sparkles className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="text-xs">
+                      {reviewItems.some((i) => i.isWelcomeBonus) ? (
+                        <>
+                          <p className="font-semibold text-white">
+                            Your first Studio Cutout was polished free!
+                          </p>
+                          <p className="text-pink-100/80 mt-0.5">
+                            Compare it to the crop previews below. Tap <strong>Polish (1 cr)</strong>{' '}
+                            on any item to give the rest the same clean white studio look.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-white">
+                            Upgrade crop previews to Studio Cutouts
+                          </p>
+                          <p className="text-pink-100/80 mt-0.5">
+                            <strong>Polish (1 cr)</strong> removes people, straps, and backgrounds
+                            into a clean pure-white ghost-mannequin shot.
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {unpolishedSelected.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={isPolishingAll || isSaving}
+                      onClick={handlePolishAllSelected}
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-pink-600 to-indigo-600 hover:from-pink-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-pink-900/30 transition-all shrink-0"
+                    >
+                      {isPolishingAll ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      Polish All ({unpolishedSelected.length} cr)
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Closet Readiness Strip */}
               <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-gray-800/70 border border-gray-700">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
@@ -664,30 +761,13 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
                       </span>
                     ))}
                 </div>
-                <div className="flex items-center gap-2">
-                  {aiUsage && (
-                    <span className="text-[11px] text-gray-400">
-                      {aiUsage.dailyImagesRemaining}/{aiUsage.dailyImagesLimit} cutout credits left
-                      today
-                    </span>
-                  )}
-                  {unpolishedSelected.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={isPolishingAll || isSaving}
-                      onClick={handlePolishAllSelected}
-                      className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 disabled:opacity-50 text-white text-[11px] font-medium flex items-center gap-1.5 transition-all"
-                      title="Extract clean ghost-mannequin product shots on a pure white background"
-                    >
-                      {isPolishingAll ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
-                      )}
-                      Studio Cutout All ({unpolishedSelected.length} cr)
-                    </button>
-                  )}
-                </div>
+                {aiUsage && (
+                  <span className="text-[11px] text-indigo-200 font-medium flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-pink-400" />
+                    {aiUsage.dailyImagesRemaining}/{aiUsage.dailyImagesLimit} cutout credits left
+                    today
+                  </span>
+                )}
               </div>
 
               {scanResults.map((res) => {
@@ -762,8 +842,15 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
                               </button>
 
                               {item.upgradedUrl ? (
-                                <span className="absolute bottom-2 left-2 bg-indigo-600/90 text-white text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1">
-                                  <Sparkles className="w-2.5 h-2.5" /> Studio Cutout
+                                <span
+                                  className={`absolute bottom-2 left-2 text-white text-[10px] px-2 py-0.5 rounded-full font-semibold flex items-center gap-1 shadow ${
+                                    item.isWelcomeBonus
+                                      ? 'bg-gradient-to-r from-pink-600 to-indigo-600'
+                                      : 'bg-indigo-600/90'
+                                  }`}
+                                >
+                                  <Sparkles className="w-2.5 h-2.5" />
+                                  {item.isWelcomeBonus ? 'Free Studio Cutout' : 'Studio Cutout'}
                                 </span>
                               ) : (
                                 <span className="absolute bottom-2 left-2 bg-black/65 text-gray-200 text-[10px] px-2 py-0.5 rounded-full font-medium">
@@ -818,7 +905,7 @@ export const BootstrapWizard: React.FC<BootstrapWizardProps> = ({
                                     type="button"
                                     disabled={item.isUpgrading}
                                     onClick={() => handleUpgradeCutout(item.id)}
-                                    className="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 border border-indigo-500/30 text-[10px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50"
+                                    className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-indigo-600 to-pink-600 hover:from-indigo-500 hover:to-pink-500 text-white text-[10px] font-semibold flex items-center gap-1 shadow-sm shadow-pink-900/30 transition-all disabled:opacity-50"
                                     title="Generate ghost-mannequin cutout (uses 1 daily AI image credit)"
                                   >
                                     {item.isUpgrading ? (

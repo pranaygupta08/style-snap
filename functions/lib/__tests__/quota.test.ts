@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { consumeQuota, getUsageStatus, QuotaError } from '../quota';
+import { consumeImageOrWelcomeQuota, consumeQuota, getUsageStatus, QuotaError } from '../quota';
 import { KVLike } from '../types';
 
 function createMemoryKV(): KVLike {
@@ -63,6 +63,41 @@ describe('quota', () => {
 
     await expect(consumeQuota(kv, 'u1', 'text', config, now)).rejects.toMatchObject({
       code: 'TEXT_QUOTA_EXCEEDED',
+    });
+  });
+
+  it('grants one free welcome Studio Cutout per user without spending daily credits', async () => {
+    const kv = createMemoryKV();
+    const now = new Date('2026-12-28T12:00:00Z');
+
+    const before = await getUsageStatus(kv, 'u1', config, now);
+    expect(before.welcomeCutoutAvailable).toBe(true);
+
+    const first = await consumeImageOrWelcomeQuota(kv, 'u1', config, true, now);
+    expect(first.usedWelcomeBonus).toBe(true);
+    expect(first.usage.dailyImagesUsed).toBe(0);
+    expect(first.usage.dailyImagesRemaining).toBe(2);
+    expect(first.usage.monthlyGlobalImagesUsed).toBe(1);
+    expect(first.usage.welcomeCutoutAvailable).toBe(false);
+
+    // Second request with useWelcomeBonus=true must charge normal daily credit.
+    const second = await consumeImageOrWelcomeQuota(kv, 'u1', config, true, now);
+    expect(second.usedWelcomeBonus).toBe(false);
+    expect(second.usage.dailyImagesUsed).toBe(1);
+    expect(second.usage.dailyImagesRemaining).toBe(1);
+    expect(second.usage.monthlyGlobalImagesUsed).toBe(2);
+  });
+
+  it('still blocks welcome cutout when monthly global cap is reached', async () => {
+    const kv = createMemoryKV();
+    const now = new Date('2026-12-28T12:00:00Z');
+
+    await consumeQuota(kv, 'u1', 'image', config, now);
+    await consumeQuota(kv, 'u1', 'image', config, now);
+    await consumeQuota(kv, 'u2', 'image', config, now);
+
+    await expect(consumeImageOrWelcomeQuota(kv, 'u3', config, true, now)).rejects.toMatchObject({
+      code: 'GLOBAL_LIMIT_REACHED',
     });
   });
 });

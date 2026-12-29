@@ -67,6 +67,7 @@ function StyleSnapApp() {
   const [isStylistOpen, setIsStylistOpen] = useState(false);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
+  const [isCreditsOpen, setIsCreditsOpen] = useState(false);
   const [isBootstrapOpen, setIsBootstrapOpen] = useState(false);
   const [brands, setBrands] = useState<string[]>(() => {
     try {
@@ -211,6 +212,80 @@ function StyleSnapApp() {
         </div>
 
         <div className="flex items-center gap-2">
+          {isCloudEnabled && aiUsage && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsCreditsOpen((prev) => !prev)}
+                className={`flex items-center gap-1 px-2 py-1 rounded border transition-colors ${
+                  aiUsage.globalCapReached || aiUsage.dailyImagesRemaining === 0
+                    ? 'bg-red-950/50 border-red-500/30 text-red-300 hover:bg-red-900/40'
+                    : aiUsage.dailyImagesRemaining <= 2
+                      ? 'bg-amber-950/50 border-amber-500/30 text-amber-300 hover:bg-amber-900/40'
+                      : 'bg-indigo-950/50 border-indigo-500/30 text-indigo-300 hover:bg-indigo-900/40'
+                }`}
+                title="AI Studio Cutout credits remaining today"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>
+                  {aiUsage.globalCapReached
+                    ? '0 credits'
+                    : `${aiUsage.dailyImagesRemaining}/${aiUsage.dailyImagesLimit}`}
+                </span>
+                {aiUsage.welcomeCutoutAvailable && !aiUsage.globalCapReached && (
+                  <span className="hidden md:inline text-[10px] text-pink-300 font-semibold">
+                    +1 free
+                  </span>
+                )}
+              </button>
+
+              {isCreditsOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsCreditsOpen(false)}
+                  />
+                  <div className="absolute right-0 top-full mt-2 w-64 rounded-xl bg-gray-900 border border-gray-700 shadow-2xl p-3.5 z-50 text-left space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-pink-400" />
+                        AI Credits
+                      </span>
+                      <span className="text-[10px] text-gray-500">Resets 00:00 UTC</span>
+                    </div>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex justify-between text-gray-300">
+                        <span>Studio Cutouts / Edits</span>
+                        <span className="font-mono text-white">
+                          {aiUsage.globalCapReached
+                            ? 'Monthly cap'
+                            : `${aiUsage.dailyImagesRemaining}/${aiUsage.dailyImagesLimit} left`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-gray-300">
+                        <span>AI Scans / Chat / Planner</span>
+                        <span className="font-mono text-white">
+                          {Math.max(0, aiUsage.dailyTextLimit - aiUsage.dailyTextUsed)}/
+                          {aiUsage.dailyTextLimit} left
+                        </span>
+                      </div>
+                      {aiUsage.welcomeCutoutAvailable && !aiUsage.globalCapReached && (
+                        <div className="mt-2 p-2 rounded-lg bg-gradient-to-r from-pink-950/60 to-indigo-950/60 border border-pink-500/30 text-pink-200 text-[10px]">
+                          <strong>1 free welcome Studio Cutout</strong> ready! Import photos to
+                          try it automatically on your top item.
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-gray-500 leading-relaxed">
+                      Each ghost-mannequin cutout or magic edit uses 1 daily credit. Cropping &amp;
+                      saving are always free.
+                    </p>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => setIsPrivacyModalOpen(true)}

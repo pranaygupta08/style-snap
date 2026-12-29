@@ -15,6 +15,7 @@ export interface UsageStatus {
   globalCapReached: boolean;
   dailyTextUsed: number;
   dailyTextLimit: number;
+  welcomeCutoutAvailable: boolean;
 }
 
 export class QuotaError extends Error {
@@ -66,11 +67,13 @@ export async function getUsageStatus(
   const day = getDayKey(now);
   const month = getMonthKey(now);
 
-  const [dailyImagesUsed, monthlyGlobalImagesUsed, dailyTextUsed] = await Promise.all([
-    readCount(kv, `user:${uid}:img:${day}`),
-    readCount(kv, `global:img:${month}`),
-    readCount(kv, `user:${uid}:txt:${day}`),
-  ]);
+  const [dailyImagesUsed, monthlyGlobalImagesUsed, dailyTextUsed, welcomeUsedRaw] =
+    await Promise.all([
+      readCount(kv, `user:${uid}:img:${day}`),
+      readCount(kv, `global:img:${month}`),
+      readCount(kv, `user:${uid}:txt:${day}`),
+      kv ? kv.get(`user:${uid}:welcome_cutout_used`) : Promise.resolve(null),
+    ]);
 
   const dailyImagesRemaining = Math.max(0, config.dailyImageLimit - dailyImagesUsed);
   const globalCapReached = monthlyGlobalImagesUsed >= config.monthlyGlobalImageLimit;
@@ -84,6 +87,7 @@ export async function getUsageStatus(
     globalCapReached,
     dailyTextUsed,
     dailyTextLimit: config.dailyTextLimit,
+    welcomeCutoutAvailable: welcomeUsedRaw !== '1',
   };
 }
 
@@ -154,4 +158,53 @@ export async function consumeQuota(
     ...status,
     dailyTextUsed: nextText,
   };
+}
+
+/**
+ * Uses the user's one-time free welcome Studio Cutout credit if requested and
+ * available (still bounded by the global monthly cap), otherwise falls back to
+ * normal daily image quota consumption.
+ */
+export async function consumeImageOrWelcomeQuota(
+  kv: KVLike | undefined,
+  uid: string,
+  config: QuotaConfig,
+  requestWelcomeBonus: boolean,
+  now: Date = new Date(),
+): Promise<{ usage: UsageStatus; usedWelcomeBonus: boolean }> {
+  if (requestWelcomeBonus) {
+    const status = await getUsageStatus(kv, uid, config, now);
+    if (status.globalCapReached) {
+      throw new QuotaError(
+        'Monthly demo limit reached for AI image generation. Please try again next month.',
+        'GLOBAL_LIMIT_REACHED',
+        status,
+      );
+    }
+
+    if (status.welcomeCutoutAvailable) {
+      const month = getMonthKey(now);
+      const nextGlobal = status.monthlyGlobalImagesUsed + 1;
+
+      if (kv) {
+        await Promise.all([
+          kv.put(`user:${uid}:welcome_cutout_used`, '1'),
+          kv.put(`global:img:${month}`, String(nextGlobal), { expirationTtl: 60 * 60 * 24 * 45 }),
+        ]);
+      }
+
+      return {
+        usedWelcomeBonus: true,
+        usage: {
+          ...status,
+          monthlyGlobalImagesUsed: nextGlobal,
+          globalCapReached: nextGlobal >= config.monthlyGlobalImageLimit,
+          welcomeCutoutAvailable: false,
+        },
+      };
+    }
+  }
+
+  const usage = await consumeQuota(kv, uid, 'image', config, now);
+  return { usage, usedWelcomeBonus: false };
 }

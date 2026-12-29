@@ -66,6 +66,7 @@ describe('handleError', () => {
         globalCapReached: false,
         dailyTextUsed: 0,
         dailyTextLimit: 60,
+        welcomeCutoutAvailable: true,
       }),
     );
     expect(res.status).toBe(429);

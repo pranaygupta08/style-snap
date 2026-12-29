@@ -9,7 +9,7 @@ import {
 } from '../lib/http';
 import { buildExtractionPrompt } from '../lib/extractPrompt';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeImageOrWelcomeQuota, getQuotaConfig } from '../lib/quota';
 import { Env } from '../lib/types';
 
 interface ExtractBody {
@@ -18,6 +18,7 @@ interface ExtractBody {
   category?: string;
   color?: string;
   description?: string;
+  useWelcomeBonus?: boolean;
 }
 
 export const onRequestPost = (context: { request: Request; env: Env }) =>
@@ -27,7 +28,12 @@ export const onRequestPost = (context: { request: Request; env: Env }) =>
       return errorResponse('Missing imageBase64.', 400, 'BAD_REQUEST');
     }
 
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'image', getQuotaConfig(env));
+    const { usage, usedWelcomeBonus } = await consumeImageOrWelcomeQuota(
+      env.QUOTA_KV,
+      user.uid,
+      getQuotaConfig(env),
+      body.useWelcomeBonus === true,
+    );
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
     const cleanData = body.imageBase64.split(',')[1] || body.imageBase64;
@@ -54,5 +60,5 @@ export const onRequestPost = (context: { request: Request; env: Env }) =>
         usage,
       });
     }
-    return jsonResponse({ imageDataUrl, usage });
+    return jsonResponse({ imageDataUrl, usage, usedWelcomeBonus });
   });
