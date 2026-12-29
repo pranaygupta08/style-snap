@@ -1,7 +1,7 @@
 import { GoogleGenAI, Modality } from '@google/genai';
 import { jsonResponse, readJsonBody, requireApiKey, withAuth } from '../lib/http';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
 
 interface LiveTokenBody {
@@ -11,7 +11,7 @@ interface LiveTokenBody {
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<LiveTokenBody>(request);
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'text', getQuotaConfig(env));
+    const usage = await consumeQuotaForEnv(env, user.uid, 'text');
 
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);

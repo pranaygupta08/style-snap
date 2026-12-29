@@ -1,0 +1,12 @@
+name = "stylesnapbypg-quota-do"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "QUOTA_COUNTER", class_name = "QuotaCounter" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["QuotaCounter"]

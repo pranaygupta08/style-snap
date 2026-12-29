@@ -9,8 +9,9 @@ import {
 } from '../lib/http';
 import { buildExtractionPrompt } from '../lib/extractPrompt';
 import { getModels } from '../lib/models';
-import { consumeImageOrWelcomeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeImageOrWelcomeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
+import { validateImageInput } from '../lib/validation';
 
 interface ExtractBody {
   imageBase64: string;
@@ -24,20 +25,15 @@ interface ExtractBody {
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<ExtractBody>(request);
-    if (!body.imageBase64 || typeof body.imageBase64 !== 'string') {
-      return errorResponse('Missing imageBase64.', 400, 'BAD_REQUEST');
-    }
+    const image = validateImageInput(body.imageBase64, body.mimeType, 'image');
 
-    const { usage, usedWelcomeBonus } = await consumeImageOrWelcomeQuota(
-      env.QUOTA_KV,
+    const { usage, usedWelcomeBonus } = await consumeImageOrWelcomeQuotaForEnv(
+      env,
       user.uid,
-      getQuotaConfig(env),
       body.useWelcomeBonus === true,
     );
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
-    const cleanData = body.imageBase64.split(',')[1] || body.imageBase64;
-    const mimeType = body.mimeType || 'image/jpeg';
     const prompt = buildExtractionPrompt({
       category: body.category,
       color: body.color,
@@ -48,7 +44,7 @@ export const onRequestPost = (context: { request: Request; env: Env }) =>
       model: models.image,
       contents: {
         parts: [
-          { inlineData: { mimeType, data: cleanData } },
+          { inlineData: { mimeType: image.mimeType, data: image.data } },
           { text: prompt },
         ],
       },

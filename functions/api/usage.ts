@@ -1,11 +1,10 @@
 import { errorResponse, jsonResponse, withAuth } from '../lib/http';
-import { getQuotaConfig, getUsageStatus } from '../lib/quota';
+import { getUsageStatusForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
 
 export const onRequestGet = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ env, user }) => {
-    const config = getQuotaConfig(env);
-    const usage = await getUsageStatus(env.QUOTA_KV, user.uid, config);
+    const usage = await getUsageStatusForEnv(env, user.uid);
     return jsonResponse({ usage });
   });
 

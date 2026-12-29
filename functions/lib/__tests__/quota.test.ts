@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { consumeImageOrWelcomeQuota, consumeQuota, getUsageStatus, QuotaError } from '../quota';
-import { KVLike } from '../types';
+import {
+  consumeImageOrWelcomeQuota,
+  consumeImageOrWelcomeQuotaForEnv,
+  consumeQuota,
+  consumeQuotaForEnv,
+  getUsageStatus,
+  getUsageStatusForEnv,
+  QuotaError,
+} from '../quota';
+import { Env, KVLike } from '../types';
 
 function createMemoryKV(): KVLike {
   const map = new Map<string, string>();
@@ -98,6 +106,81 @@ describe('quota', () => {
 
     await expect(consumeImageOrWelcomeQuota(kv, 'u3', config, true, now)).rejects.toMatchObject({
       code: 'GLOBAL_LIMIT_REACHED',
+    });
+  });
+
+  it('delegates to atomic QUOTA_DO service binding when configured', async () => {
+    let calls = 0;
+    const mockDoEnv: Env = {
+      GEMINI_API_KEY: 'test',
+      DAILY_IMAGE_LIMIT: '1',
+      MONTHLY_GLOBAL_IMAGE_LIMIT: '5',
+      DAILY_TEXT_LIMIT: '2',
+      QUOTA_DO: {
+        fetch: async (input) => {
+          calls++;
+          if (String(input).endsWith('/status')) {
+            return Response.json({
+              usage: {
+                dailyImagesUsed: 0,
+                dailyImagesLimit: 1,
+                dailyImagesRemaining: 1,
+                monthlyGlobalImagesUsed: 0,
+                monthlyGlobalImagesLimit: 5,
+                globalCapReached: false,
+                dailyTextUsed: 0,
+                dailyTextLimit: 2,
+                welcomeCutoutAvailable: true,
+              },
+            });
+          }
+          if (calls === 2) {
+            return Response.json({
+              usedWelcomeBonus: true,
+              usage: {
+                dailyImagesUsed: 0,
+                dailyImagesLimit: 1,
+                dailyImagesRemaining: 1,
+                monthlyGlobalImagesUsed: 1,
+                monthlyGlobalImagesLimit: 5,
+                globalCapReached: false,
+                dailyTextUsed: 0,
+                dailyTextLimit: 2,
+                welcomeCutoutAvailable: false,
+              },
+            });
+          }
+          return Response.json(
+            {
+              error: 'Daily limit reached.',
+              code: 'QUOTA_EXCEEDED',
+              usage: {
+                dailyImagesUsed: 1,
+                dailyImagesLimit: 1,
+                dailyImagesRemaining: 0,
+                monthlyGlobalImagesUsed: 2,
+                monthlyGlobalImagesLimit: 5,
+                globalCapReached: false,
+                dailyTextUsed: 0,
+                dailyTextLimit: 2,
+                welcomeCutoutAvailable: false,
+              },
+            },
+            { status: 429 },
+          );
+        },
+      },
+    };
+
+    const status = await getUsageStatusForEnv(mockDoEnv, 'u1');
+    expect(status.welcomeCutoutAvailable).toBe(true);
+
+    const welcome = await consumeImageOrWelcomeQuotaForEnv(mockDoEnv, 'u1', true);
+    expect(welcome.usedWelcomeBonus).toBe(true);
+    expect(welcome.usage.welcomeCutoutAvailable).toBe(false);
+
+    await expect(consumeQuotaForEnv(mockDoEnv, 'u1', 'image')).rejects.toMatchObject({
+      code: 'QUOTA_EXCEEDED',
     });
   });
 });

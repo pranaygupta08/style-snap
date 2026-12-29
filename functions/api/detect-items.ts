@@ -8,8 +8,9 @@ import {
   withAuth,
 } from '../lib/http';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
+import { validateImageInput } from '../lib/validation';
 
 interface DetectItemsBody {
   imageBase64: string;
@@ -23,28 +24,26 @@ const CATEGORIES = ['Top', 'Bottom', 'Shoes', 'Outerwear', 'Accessory'];
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<DetectItemsBody>(request);
-    if (!body.imageBase64 || typeof body.imageBase64 !== 'string') {
-      return errorResponse('Missing imageBase64.', 400, 'BAD_REQUEST');
-    }
+    const targetImage = validateImageInput(body.imageBase64, body.mimeType, 'photo');
+    const hasReference =
+      typeof body.referenceSelfieBase64 === 'string' && body.referenceSelfieBase64.trim().length > 0;
+    const referenceImage = hasReference
+      ? validateImageInput(
+          body.referenceSelfieBase64,
+          body.referenceSelfieMimeType,
+          'reference selfie',
+        )
+      : null;
 
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'text', getQuotaConfig(env));
+    const usage = await consumeQuotaForEnv(env, user.uid, 'text');
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
 
-    const hasReference =
-      typeof body.referenceSelfieBase64 === 'string' && body.referenceSelfieBase64.length > 0;
-
-    const cleanTarget = body.imageBase64.split(',')[1] || body.imageBase64;
-    const targetMime = body.mimeType || 'image/jpeg';
-
     const parts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [];
 
-    if (hasReference) {
-      const cleanRef =
-        body.referenceSelfieBase64!.split(',')[1] || body.referenceSelfieBase64!;
-      const refMime = body.referenceSelfieMimeType || 'image/jpeg';
-      parts.push({ inlineData: { mimeType: refMime, data: cleanRef } });
-      parts.push({ inlineData: { mimeType: targetMime, data: cleanTarget } });
+    if (referenceImage) {
+      parts.push({ inlineData: { mimeType: referenceImage.mimeType, data: referenceImage.data } });
+      parts.push({ inlineData: { mimeType: targetImage.mimeType, data: targetImage.data } });
       parts.push({
         text: `Image 1 is the user's reference selfie. Image 2 is an outfit or group photo.
 
@@ -65,7 +64,7 @@ For each item return:
 Skip heavily obscured, tiny, or blurry garments.`,
       });
     } else {
-      parts.push({ inlineData: { mimeType: targetMime, data: cleanTarget } });
+      parts.push({ inlineData: { mimeType: targetImage.mimeType, data: targetImage.data } });
       parts.push({
         text: `Analyze this clothing or outfit photo. Identify the primary person or clothing layout and extract each distinct, clearly visible garment.
 

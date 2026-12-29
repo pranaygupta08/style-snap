@@ -8,8 +8,9 @@ import {
   withAuth,
 } from '../lib/http';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
+import { validateImageInput } from '../lib/validation';
 
 interface AnalyzeBody {
   imageBase64: string;
@@ -21,21 +22,17 @@ const CATEGORIES = ['Top', 'Bottom', 'Shoes', 'Outerwear', 'Accessory', 'Unknown
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<AnalyzeBody>(request);
-    if (!body.imageBase64 || typeof body.imageBase64 !== 'string') {
-      return errorResponse('Missing imageBase64.', 400, 'BAD_REQUEST');
-    }
+    const image = validateImageInput(body.imageBase64, body.mimeType, 'image');
 
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'text', getQuotaConfig(env));
+    const usage = await consumeQuotaForEnv(env, user.uid, 'text');
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
-    const cleanData = body.imageBase64.split(',')[1] || body.imageBase64;
-    const mimeType = body.mimeType || 'image/jpeg';
 
     const response = await ai.models.generateContent({
       model: models.text,
       contents: {
         parts: [
-          { inlineData: { mimeType, data: cleanData } },
+          { inlineData: { mimeType: image.mimeType, data: image.data } },
           {
             text: 'Analyze this clothing item. Identify the category (Top, Bottom, Shoes, Outerwear, Accessory), primary color, a short description, and 3 fashion style tags.',
           },

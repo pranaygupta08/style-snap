@@ -57,7 +57,7 @@ export const VaultModal: React.FC<VaultModalProps> = ({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
+  if (!isOpen || status === 'ERROR' || status === 'LOADING') return null;
 
   const isSetup = status === 'NEEDS_SETUP';
 

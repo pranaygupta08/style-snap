@@ -3,9 +3,14 @@ export interface KVLike {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
+export interface QuotaServiceBinding {
+  fetch(input: string, init?: RequestInit): Promise<Response>;
+}
+
 export interface Env {
   GEMINI_API_KEY: string;
   QUOTA_KV?: KVLike;
+  QUOTA_DO?: QuotaServiceBinding;
   FIREBASE_PROJECT_ID?: string;
   DAILY_IMAGE_LIMIT?: string;
   MONTHLY_GLOBAL_IMAGE_LIMIT?: string;

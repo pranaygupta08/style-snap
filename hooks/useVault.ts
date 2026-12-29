@@ -17,12 +17,14 @@ import * as FirebaseService from '../services/firebase';
 import { clearImageCache } from '../services/imageCache';
 import { RepositoryUser } from '../services/repository';
 
-export type VaultStatus = 'DISABLED' | 'LOADING' | 'NEEDS_SETUP' | 'LOCKED' | 'UNLOCKED';
+export type VaultStatus = 'DISABLED' | 'LOADING' | 'NEEDS_SETUP' | 'LOCKED' | 'UNLOCKED' | 'ERROR';
 
 export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
   const [status, setStatus] = useState<VaultStatus>(isCloudEnabled ? 'LOADING' : 'DISABLED');
   const [metadata, setMetadata] = useState<VaultMetadata | null>(null);
   const [vaultKey, setVaultKey] = useState<CryptoKey | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [rememberedOnDevice, setRememberedOnDevice] = useState(false);
   const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(null);
   const [awaitingPassphraseReset, setAwaitingPassphraseReset] = useState(false);
@@ -35,12 +37,14 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
         clearImageCache();
         setVaultKey(null);
         setMetadata(null);
+        setLoadError(null);
         setRememberedOnDevice(false);
         setStatus(isCloudEnabled ? 'LOADING' : 'DISABLED');
         return;
       }
 
       setStatus('LOADING');
+      setLoadError(null);
       try {
         const loaded = await FirebaseService.getVaultMetadataFromCloud(user.uid);
         if (cancelled) return;
@@ -69,7 +73,16 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
       } catch (err) {
         console.error('Failed to load vault metadata', err);
         if (!cancelled) {
-          setStatus('NEEDS_SETUP');
+          // CRITICAL: Never fall back to NEEDS_SETUP on a transient cloud error,
+          // otherwise creating a "new" vault would overwrite existing key slots.
+          setVaultKey(null);
+          setRememberedOnDevice(false);
+          setLoadError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach your Encryption Vault. Please check your connection and retry.',
+          );
+          setStatus('ERROR');
         }
       }
     };
@@ -78,7 +91,11 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
     return () => {
       cancelled = true;
     };
-  }, [user, isCloudEnabled]);
+  }, [user, isCloudEnabled, loadAttempt]);
+
+  const retryLoadVault = useCallback(() => {
+    setLoadAttempt((prev) => prev + 1);
+  }, []);
 
   const setupVault = useCallback(
     async (
@@ -86,6 +103,11 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
       rememberDevice: boolean = true,
     ): Promise<{ recoveryCode: string }> => {
       if (!user) throw new Error('Must be signed in to set up your encryption vault.');
+      if (status !== 'NEEDS_SETUP' || metadata) {
+        throw new Error(
+          'An encryption vault already exists or could not be verified. Please unlock or retry loading.',
+        );
+      }
 
       const key = await generateVaultKey();
       const recoveryCode = generateRecoveryCode();
@@ -106,7 +128,7 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
       setStatus('UNLOCKED');
       return { recoveryCode };
     },
-    [user],
+    [user, status, metadata],
   );
 
   const unlockWithPassphrase = useCallback(
@@ -191,9 +213,11 @@ export function useVault(user: RepositoryUser | null, isCloudEnabled: boolean) {
     status,
     metadata,
     vaultKey,
+    loadError,
     rememberedOnDevice,
     pendingRecoveryCode,
     awaitingPassphraseReset,
+    retryLoadVault,
     acknowledgeRecoveryCode,
     skipPassphraseReset,
     setupVault,

@@ -288,29 +288,41 @@ function StyleSnapApp() {
 
           <button
             type="button"
-            onClick={() => setIsPrivacyModalOpen(true)}
+            onClick={() =>
+              vault.status === 'ERROR' ? vault.retryLoadVault() : setIsPrivacyModalOpen(true)
+            }
             className={`flex items-center gap-1 px-2 py-1 rounded border transition-colors ${
               vault.status === 'UNLOCKED'
                 ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-400 hover:bg-emerald-900/40'
-                : vault.status === 'LOCKED' || vault.status === 'NEEDS_SETUP'
-                  ? 'bg-amber-950/50 border-amber-500/30 text-amber-300 hover:bg-amber-900/40'
-                  : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
+                : vault.status === 'ERROR'
+                  ? 'bg-red-950/50 border-red-500/40 text-red-300 hover:bg-red-900/40'
+                  : vault.status === 'LOCKED' || vault.status === 'NEEDS_SETUP'
+                    ? 'bg-amber-950/50 border-amber-500/30 text-amber-300 hover:bg-amber-900/40'
+                    : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
             }`}
-            title="Photo Privacy & Encryption"
+            title={
+              vault.status === 'ERROR'
+                ? 'Could not load Encryption Vault — click to retry'
+                : 'Photo Privacy & Encryption'
+            }
           >
             {vault.status === 'UNLOCKED' ? (
               <ShieldCheck className="w-3 h-3" />
+            ) : vault.status === 'ERROR' ? (
+              <AlertTriangle className="w-3 h-3" />
             ) : (
               <Lock className="w-3 h-3" />
             )}
             <span className="hidden sm:inline">
               {vault.status === 'UNLOCKED'
                 ? 'E2EE'
-                : vault.status === 'LOCKED'
-                  ? 'Locked'
-                  : vault.status === 'NEEDS_SETUP'
-                    ? 'Setup Vault'
-                    : 'Privacy'}
+                : vault.status === 'ERROR'
+                  ? 'Vault Error'
+                  : vault.status === 'LOCKED'
+                    ? 'Locked'
+                    : vault.status === 'NEEDS_SETUP'
+                      ? 'Setup Vault'
+                      : 'Privacy'}
             </span>
           </button>
 
@@ -435,6 +447,44 @@ function StyleSnapApp() {
           </div>
         </nav>
       </div>
+
+      {/* Vault Load Error Guard (prevents accidentally overwriting an existing vault) */}
+      {isCloudEnabled && vault.status === 'ERROR' && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+          <div className="bg-gray-900 border border-red-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-red-500/15 text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-medium text-white">Couldn&apos;t Verify Your Vault</h2>
+                <p className="text-xs text-gray-400">
+                  We blocked new vault setup to protect your existing encrypted photos.
+                </p>
+              </div>
+            </div>
+            <p className="text-xs text-red-200 bg-red-950/50 border border-red-500/30 rounded-xl p-3">
+              {vault.loadError || 'Temporary error loading vault metadata from Firestore.'}
+            </p>
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="flex-1 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-200 rounded-xl text-sm font-medium transition-colors"
+              >
+                Logout
+              </button>
+              <button
+                type="button"
+                onClick={vault.retryLoadVault}
+                className="flex-[2] py-2.5 bg-pink-600 hover:bg-pink-500 text-white rounded-xl text-sm font-medium transition-colors"
+              >
+                Retry Loading Vault
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Zero-Knowledge Photo Encryption Vault Modal */}
       <VaultModal

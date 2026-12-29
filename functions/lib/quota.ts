@@ -1,4 +1,4 @@
-import { Env, KVLike } from './types';
+import { Env, KVLike, QuotaServiceBinding } from './types';
 
 export interface QuotaConfig {
   dailyImageLimit: number;
@@ -207,4 +207,98 @@ export async function consumeImageOrWelcomeQuota(
 
   const usage = await consumeQuota(kv, uid, 'image', config, now);
   return { usage, usedWelcomeBonus: false };
+}
+
+async function callQuotaDo<T>(
+  binding: QuotaServiceBinding,
+  path: '/status' | '/consume',
+  payload: Record<string, unknown>,
+): Promise<T> {
+  const response = await binding.fetch(`https://quota-do.internal${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json()) as Record<string, unknown>;
+  if (response.status === 429) {
+    const code = data.code as QuotaError['code'];
+    throw new QuotaError(
+      typeof data.error === 'string' ? data.error : 'Quota limit reached.',
+      code || 'QUOTA_EXCEEDED',
+      data.usage as UsageStatus,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(
+      typeof data.error === 'string' ? data.error : `Quota service failed (${response.status}).`,
+    );
+  }
+  return data as T;
+}
+
+/**
+ * Env-aware helpers that automatically use the atomic SQLite Durable Object
+ * service binding (`QUOTA_DO`) when configured, falling back to `QUOTA_KV`.
+ */
+export async function getUsageStatusForEnv(
+  env: Env,
+  uid: string,
+  now: Date = new Date(),
+): Promise<UsageStatus> {
+  const config = getQuotaConfig(env);
+  if (env.QUOTA_DO) {
+    const data = await callQuotaDo<{ usage: UsageStatus }>(env.QUOTA_DO, '/status', {
+      uid,
+      config,
+      day: getDayKey(now),
+      month: getMonthKey(now),
+    });
+    return data.usage;
+  }
+  return getUsageStatus(env.QUOTA_KV, uid, config, now);
+}
+
+export async function consumeQuotaForEnv(
+  env: Env,
+  uid: string,
+  kind: 'image' | 'text',
+  now: Date = new Date(),
+): Promise<UsageStatus> {
+  const config = getQuotaConfig(env);
+  if (env.QUOTA_DO) {
+    const data = await callQuotaDo<{ usage: UsageStatus }>(env.QUOTA_DO, '/consume', {
+      uid,
+      kind,
+      config,
+      day: getDayKey(now),
+      month: getMonthKey(now),
+    });
+    return data.usage;
+  }
+  return consumeQuota(env.QUOTA_KV, uid, kind, config, now);
+}
+
+export async function consumeImageOrWelcomeQuotaForEnv(
+  env: Env,
+  uid: string,
+  requestWelcomeBonus: boolean,
+  now: Date = new Date(),
+): Promise<{ usage: UsageStatus; usedWelcomeBonus: boolean }> {
+  const config = getQuotaConfig(env);
+  if (env.QUOTA_DO) {
+    return callQuotaDo<{ usage: UsageStatus; usedWelcomeBonus: boolean }>(
+      env.QUOTA_DO,
+      '/consume',
+      {
+        uid,
+        kind: 'image',
+        config,
+        requestWelcomeBonus,
+        day: getDayKey(now),
+        month: getMonthKey(now),
+      },
+    );
+  }
+  return consumeImageOrWelcomeQuota(env.QUOTA_KV, uid, config, requestWelcomeBonus, now);
 }

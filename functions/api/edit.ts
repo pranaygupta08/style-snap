@@ -8,8 +8,9 @@ import {
   withAuth,
 } from '../lib/http';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
+import { validateImageInput } from '../lib/validation';
 
 interface EditBody {
   imageBase64: string;
@@ -20,22 +21,21 @@ interface EditBody {
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<EditBody>(request);
-    if (!body.imageBase64 || !body.prompt?.trim()) {
-      return errorResponse('Missing imageBase64 or prompt.', 400, 'BAD_REQUEST');
+    if (!body.prompt?.trim()) {
+      return errorResponse('Missing prompt.', 400, 'BAD_REQUEST');
     }
+    const image = validateImageInput(body.imageBase64, body.mimeType || 'image/png', 'image');
 
     const prompt = body.prompt.trim().slice(0, 300);
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'image', getQuotaConfig(env));
+    const usage = await consumeQuotaForEnv(env, user.uid, 'image');
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
-    const cleanData = body.imageBase64.split(',')[1] || body.imageBase64;
-    const mimeType = body.mimeType || 'image/png';
 
     const response = await ai.models.generateContent({
       model: models.image,
       contents: {
         parts: [
-          { inlineData: { mimeType, data: cleanData } },
+          { inlineData: { mimeType: image.mimeType, data: image.data } },
           {
             text: `Edit this clothing image based on the following instruction: "${prompt}". IMPORTANT: Maintain the 3D, volumetric, ghost mannequin effect. Do not flatten the image. Keep a white background.`,
           },

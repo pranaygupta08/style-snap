@@ -8,8 +8,9 @@ import {
   withAuth,
 } from '../lib/http';
 import { getModels } from '../lib/models';
-import { consumeQuota, getQuotaConfig } from '../lib/quota';
+import { consumeQuotaForEnv } from '../lib/quota';
 import { Env } from '../lib/types';
+import { validateImageInput } from '../lib/validation';
 
 interface TryOnItemImage {
   category: string;
@@ -27,31 +28,45 @@ interface TryOnBody {
 export const onRequestPost = (context: { request: Request; env: Env }) =>
   withAuth(context, async ({ request, env, user }) => {
     const body = await readJsonBody<TryOnBody>(request);
-    if (!body.personImageBase64 || !Array.isArray(body.items) || body.items.length === 0) {
-      return errorResponse('Missing personImageBase64 or clothing items.', 400, 'BAD_REQUEST');
+    if (!Array.isArray(body.items) || body.items.length === 0) {
+      return errorResponse('Missing clothing items.', 400, 'BAD_REQUEST');
     }
 
-    const items = body.items.slice(0, 4);
-    const usage = await consumeQuota(env.QUOTA_KV, user.uid, 'image', getQuotaConfig(env));
+    const personImage = validateImageInput(
+      body.personImageBase64,
+      body.personMimeType,
+      'person photo',
+    );
+    const rawItems = body.items.slice(0, 4);
+    const validatedItems = rawItems.map((item, idx) => ({
+      category: item.category,
+      description: item.description,
+      image: validateImageInput(
+        item.imageBase64,
+        item.mimeType || 'image/png',
+        `clothing item ${idx + 1}`,
+      ),
+    }));
+
+    const usage = await consumeQuotaForEnv(env, user.uid, 'image');
     const ai = new GoogleGenAI({ apiKey: requireApiKey(env) });
     const models = getModels(env);
 
-    const personData = body.personImageBase64.split(',')[1] || body.personImageBase64;
-    const itemListText = items
+    const itemListText = validatedItems
       .map((item, idx) => `${idx + 1}. ${item.category}: ${item.description}`)
       .join('\n');
 
     const parts = [
       {
         inlineData: {
-          mimeType: body.personMimeType || 'image/jpeg',
-          data: personData,
+          mimeType: personImage.mimeType,
+          data: personImage.data,
         },
       },
-      ...items.map((item) => ({
+      ...validatedItems.map((item) => ({
         inlineData: {
-          mimeType: item.mimeType || 'image/png',
-          data: item.imageBase64.split(',')[1] || item.imageBase64,
+          mimeType: item.image.mimeType,
+          data: item.image.data,
         },
       })),
       {

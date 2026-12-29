@@ -17,3 +17,7 @@ REQUIRE_VERIFIED_EMAIL = "true"
 binding = "QUOTA_KV"
 id = "2618487f97b64b95bf1f407066487e2a"
 preview_id = "945082a70973418c83741e44c530bb59"
+
+[[services]]
+binding = "QUOTA_DO"
+service = "stylesnapbypg-quota-do"
